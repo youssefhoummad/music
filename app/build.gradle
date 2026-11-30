@@ -1,0 +1,36 @@
+plugins { id 'com.android.application' }
+
+def ksFile = System.getenv("KS_FILE")
+android {
+    namespace 'com.temzit.music'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.temzit.music'
+        minSdk 30
+        targetSdk 34
+        versionCode 23
+        versionName '1.22'
+    }
+    if (ksFile) {
+        signingConfigs {
+            release {
+                storeFile file(ksFile)
+                storePassword System.getenv("KS_PASS")
+                keyAlias 'localmusic'
+                keyPassword System.getenv("KS_PASS")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (ksFile) signingConfig signingConfigs.release
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    lint { checkReleaseBuilds false; abortOnError false }
+    packaging { resources.excludes += ['META-INF/**'] }
+    dependenciesInfo { includeInApk = false; includeInBundle = false }
+}

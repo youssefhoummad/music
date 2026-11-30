@@ -1,0 +1,2926 @@
+package com.temzit.music;
+
+import android.animation.TimeInterpolator;
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Outline;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Editable;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.util.LruCache;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
+import android.view.WindowInsets;
+import android.view.animation.DecelerateInterpolator;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.BaseAdapter;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+final class MusicScreen extends FrameLayout implements PlayerService.Listener {
+    interface Host { void askPermission(); void openSettings(); void recreateUi(); void reload();
+        void requestWrite(android.net.Uri u, Runnable ok, Runnable denied); void requestDelete(android.net.Uri u, Runnable ok, Runnable denied); void pickImage(java.util.function.Consumer<android.net.Uri> cb);
+        void exportFile(String name, byte[] data, Runnable done); void importFile(java.util.function.Consumer<byte[]> cb); }
+
+    Host host;
+    private final Context ctx;
+    private List<Track> raw = new ArrayList<>();
+    private List<Track> all = new ArrayList<>();
+    private List<Track> shown = new ArrayList<>();
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private final ExecutorService pool = Executors.newFixedThreadPool(2);
+    private final LruCache<Long, Bitmap> thumbs = new LruCache<>(120);
+    private final Bitmap NONE = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+
+    private int insetTop, insetBottom;
+    // main page
+    private LinearLayout mainPage, header, searchRow, emptyBox;
+    private TextView titleTv, countTv, emptyTv, emptyBtn;
+    private EditText searchEt;
+    private IconView searchBtn, sortBtn, setBtn, timerBtn;
+    private TextView timerTv;
+    private LinearLayout settingsPage;
+    private boolean settingsOpen = false;
+    private android.app.Dialog dlg;
+    private int mode = 0; // 0 all, 1 favorites, 2 playlists, 3 playlist detail
+    private Store.Playlist curPl;
+    private LinearLayout chipsRow, actionsRow, selBar, plBox;
+    private TextView[] chips = new TextView[8];
+    private LinearLayout albumBox;
+    private ListView albumList;
+    private BaseAdapter albumAdapter;
+    private final ArrayList<Album> albums = new ArrayList<>();
+    private final ArrayList<Album> artists = new ArrayList<>();
+    private Album curAlbum;
+    private IconView backBtn, moreBtn, selHeart;
+    private TextView selCount;
+    private IconView selRemove;
+    private ListView plList;
+    private BaseAdapter plAdapter;
+    private boolean selectMode = false;
+    private final java.util.LinkedHashSet<Long> selected = new java.util.LinkedHashSet<>();
+    private float lastX, lastY;
+    private IconView bHeart;
+    private TextView[] fadeChips, minChips;
+    private FrameLayout bodyFrame;
+    private HorizontalScrollView chipsScroll;
+    private ListView list;
+    private SongAdapter adapter;
+    // mini
+    private LinearLayout mini;
+    private ArtView miniArt;
+    private TextView miniTitle, miniArtist;
+    private IconView miniPlay, miniNext, miniPrev;
+    // player page
+    private LinearLayout player;
+    private ArtView bigArt;
+    private TextView pTitle, pArtist, tCur, tTot, pHead;
+    private SeekView seek;
+    private IconView bPlay, bNext, bPrev, bShuffle, bRepeat;
+    private boolean playerOpen = false;
+    private long lastTrackId = Long.MIN_VALUE;
+    private long bigArtFor = Long.MIN_VALUE;
+
+    MusicScreen(Context c) {
+        super(c);
+        ctx = c;
+        Ui.init(c);
+        Store.load(c);
+        setLayoutDirection(LAYOUT_DIRECTION_RTL);
+        setBackgroundColor(Ui.bg);
+        buildMain();
+        buildMini();
+        buildPlayer();
+        buildSettings();
+        { int hm = Prefs.home(c); setMode(hm == 1 ? 7 : hm == 2 ? 5 : hm == 3 ? 2 : 0, null); }
+        setOnApplyWindowInsetsListener((v, ins) -> {
+            insetTop = ins.getInsets(WindowInsets.Type.systemBars()).top;
+            insetBottom = ins.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime()).bottom;
+            applyInsets();
+            return WindowInsets.CONSUMED;
+        });
+    }
+
+    void setInsets(int top, int bottom) { insetTop = top; insetBottom = bottom; applyInsets(); }
+
+    void setHost(Host hh) { host = hh; }
+
+    // ---------- helpers ----------
+    private TextView tv(float sp, int color, boolean bold) {
+        TextView t = new TextView(ctx);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        t.setTextColor(color);
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        t.setTextAlignment(TEXT_ALIGNMENT_VIEW_START);
+        t.setIncludeFontPadding(false);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    private static GradientDrawable round(int color, float dp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(Ui.dp(dp));
+        return g;
+    }
+
+    private static void clipRound(View v, float dp) {
+        v.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View view, Outline o) { o.setRoundRect(0, 0, view.getWidth(), view.getHeight(), Ui.dp(dp)); }
+        });
+        v.setClipToOutline(true);
+    }
+
+    private void applyInsets() {
+        header.setPadding(Ui.dp(20), insetTop + Ui.dp(16), Ui.dp(12), Ui.dp(8));
+        searchRow.setPadding(Ui.dp(16), insetTop + Ui.dp(10), Ui.dp(16), Ui.dp(8));
+        list.setPadding(0, 0, 0, Ui.dp(100) + insetBottom);
+        ((LayoutParams) mini.getLayoutParams()).bottomMargin = Ui.dp(14) + insetBottom;
+        player.setPadding(Ui.dp(24), insetTop + Ui.dp(8), Ui.dp(24), Ui.dp(24) + insetBottom);
+        if (settingsPage != null) settingsPage.setPadding(Ui.dp(20), insetTop + Ui.dp(8), Ui.dp(20), Ui.dp(16) + insetBottom);
+        mini.requestLayout();
+    }
+
+    // ---------- main page ----------
+    private void buildMain() {
+        mainPage = new LinearLayout(ctx);
+        mainPage.setOrientation(LinearLayout.VERTICAL);
+        android.animation.LayoutTransition lt = new android.animation.LayoutTransition();
+        lt.setDuration(180);
+        lt.enableTransitionType(android.animation.LayoutTransition.CHANGING);
+        mainPage.setLayoutTransition(lt);
+
+        header = new LinearLayout(ctx);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        titleTv = tv(30, Ui.text, true);
+        titleTv.setText("الموسيقى");
+        countTv = tv(13.5f, Ui.text2, false);
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+        cp.topMargin = Ui.dp(6);
+        col.addView(titleTv);
+        col.addView(countTv, cp);
+        backBtn = new IconView(ctx, Ui.BACK, Ui.text);
+        backBtn.pad = 0.24f;
+        backBtn.setContentDescription("رجوع");
+        backBtn.setVisibility(GONE);
+        backBtn.setOnClickListener(v -> setMode(mode == 6 ? 5 : mode == 8 ? 7 : 2, null));
+        header.addView(backBtn, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(48)));
+        header.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        moreBtn = new IconView(ctx, Ui.MORE, Ui.text);
+        moreBtn.pad = 0.26f;
+        moreBtn.setVisibility(GONE);
+        moreBtn.setContentDescription("المزيد");
+        moreBtn.setOnClickListener(v -> { if (mode == 4) showQueueMenu(v); else showPlaylistMenu(v, curPl); });
+        header.addView(moreBtn, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(48)));
+        searchBtn = new IconView(ctx, Ui.SEARCH, Ui.text);
+        searchBtn.pad = 0.26f;
+        searchBtn.setContentDescription("بحث");
+        searchBtn.setOnClickListener(v -> openSearch(true));
+        header.addView(searchBtn, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(48)));
+        sortBtn = new IconView(ctx, Ui.SORT, Ui.text);
+        sortBtn.pad = 0.26f;
+        sortBtn.setContentDescription("ترتيب");
+        sortBtn.setOnClickListener(v -> showSortDialog());
+        header.addView(sortBtn, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(48)));
+        setBtn = new IconView(ctx, Ui.SETTINGS, Ui.text);
+        setBtn.pad = 0.26f;
+        setBtn.setContentDescription("الإعدادات");
+        setBtn.setOnClickListener(v -> openSettings(true));
+        header.addView(setBtn, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(48)));
+        mainPage.addView(header, new LinearLayout.LayoutParams(-1, -2));
+
+        searchRow = new LinearLayout(ctx);
+        searchRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        searchRow.setVisibility(GONE);
+        LinearLayout box = new LinearLayout(ctx);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setBackground(round(Ui.card, 24));
+        box.setPadding(Ui.dp(16), 0, Ui.dp(4), 0);
+        searchEt = new EditText(ctx);
+        searchEt.setHint("ابحث عن أغنية أو فنان");
+        searchEt.setHintTextColor(Ui.text2);
+        searchEt.setTextColor(Ui.text);
+        searchEt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        searchEt.setSingleLine(true);
+        searchEt.setBackground(null);
+        searchEt.setTextAlignment(TEXT_ALIGNMENT_VIEW_START);
+        searchEt.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        searchEt.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(Editable e) { applyFilter(); }
+        });
+        box.addView(searchEt, new LinearLayout.LayoutParams(0, Ui.dp(48), 1f));
+        IconView close = new IconView(ctx, Ui.CLOSE, Ui.text2);
+        close.setContentDescription("إغلاق البحث");
+        close.setOnClickListener(v -> openSearch(false));
+        box.addView(close, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
+        searchRow.addView(box, new LinearLayout.LayoutParams(-1, Ui.dp(48)));
+        mainPage.addView(searchRow, new LinearLayout.LayoutParams(-1, -2));
+
+        chipsRow = new LinearLayout(ctx);
+        chipsRow.setPadding(Ui.dp(20), Ui.dp(4), Ui.dp(20), Ui.dp(8));
+        String[] cn = {"الكل", "المفضلة", "قوائم التشغيل", "الألبومات", "الفنانون", "القائمة الحالية", "الأخيرة", "الأكثر استماعاً"};
+        final int[] cm = {0, 1, 2, 5, 7, 4, 9, 10};
+        for (int i = 0; i < 8; i++) {
+            final int k = i;
+            TextView c = tv(14, Ui.text, false);
+            c.setText(cn[i]);
+            c.setGravity(Gravity.CENTER);
+            c.setTextAlignment(TEXT_ALIGNMENT_CENTER);
+            c.setPadding(Ui.dp(16), 0, Ui.dp(16), 0);
+            c.setOnClickListener(v -> setMode(cm[k], null));
+            LinearLayout.LayoutParams ccp = new LinearLayout.LayoutParams(-2, Ui.dp(38));
+            if (i > 0) ccp.setMarginStart(Ui.dp(8));
+            chipsRow.addView(c, ccp);
+            chips[i] = c;
+        }
+        chipsScroll = new HorizontalScrollView(ctx);
+        chipsScroll.setHorizontalScrollBarEnabled(false);
+        chipsScroll.setOverScrollMode(OVER_SCROLL_NEVER);
+        chipsScroll.addView(chipsRow, new FrameLayout.LayoutParams(-2, -2));
+        mainPage.addView(chipsScroll, new LinearLayout.LayoutParams(-1, -2));
+
+        actionsRow = new LinearLayout(ctx);
+        actionsRow.setPadding(Ui.dp(20), Ui.dp(4), Ui.dp(20), Ui.dp(8));
+        actionsRow.setVisibility(GONE);
+        TextView playAll = button("تشغيل", true);
+        playAll.setOnClickListener(v -> playCurrent(false));
+        TextView shuf = button("عشوائي", false);
+        shuf.setOnClickListener(v -> playCurrent(true));
+        actionsRow.addView(playAll, new LinearLayout.LayoutParams(0, Ui.dp(44), 1f));
+        LinearLayout.LayoutParams shp = new LinearLayout.LayoutParams(0, Ui.dp(44), 1f);
+        shp.setMarginStart(Ui.dp(10));
+        actionsRow.addView(shuf, shp);
+        mainPage.addView(actionsRow, new LinearLayout.LayoutParams(-1, -2));
+
+        selBar = new LinearLayout(ctx);
+        selBar.setGravity(Gravity.CENTER_VERTICAL);
+        selBar.setVisibility(GONE);
+        IconView selClose = new IconView(ctx, Ui.CLOSE, Ui.text);
+        selClose.setContentDescription("إلغاء التحديد");
+        selClose.setOnClickListener(v -> exitSelect());
+        selBar.addView(selClose, new LinearLayout.LayoutParams(Ui.dp(48), Ui.dp(48)));
+        selCount = tv(16, Ui.text, true);
+        selBar.addView(selCount, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView selAll = tv(14, Ui.ACCENT, true);
+        selAll.setText("الكل");
+        selAll.setGravity(Gravity.CENTER);
+        selAll.setOnClickListener(v -> { for (Track t : shown) selected.add(t.id); updateSel(); adapter.notifyDataSetChanged(); });
+        selBar.addView(selAll, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(48)));
+        selHeart = new IconView(ctx, Ui.HEART, Ui.text);
+        selHeart.setContentDescription("المفضلة");
+        selHeart.setOnClickListener(v -> favSelected());
+        selBar.addView(selHeart, new LinearLayout.LayoutParams(Ui.dp(46), Ui.dp(48)));
+        IconView selAdd = new IconView(ctx, Ui.PLAYLIST_ADD, Ui.text);
+        selAdd.setContentDescription("إضافة إلى قائمة تشغيل");
+        selAdd.setOnClickListener(v -> showAddToPlaylist(new ArrayList<>(selected), true));
+        selBar.addView(selAdd, new LinearLayout.LayoutParams(Ui.dp(46), Ui.dp(48)));
+        IconView selQ = new IconView(ctx, Ui.QUEUE, Ui.text);
+        selQ.setContentDescription("إضافة إلى قائمة التشغيل الحالية");
+        selQ.setOnClickListener(v -> { addToQueue(tracksOf(new ArrayList<>(selected))); exitSelect(); });
+        selBar.addView(selQ, new LinearLayout.LayoutParams(Ui.dp(46), Ui.dp(48)));
+        selRemove = new IconView(ctx, Ui.TRASH, Ui.text);
+        selRemove.setContentDescription("إزالة من القائمة");
+        selRemove.setOnClickListener(v -> {
+            if (mode == 4) {
+                if (!PlayerService.removeFromQueue(tracksOf(new ArrayList<>(selected)))) toast("لا يمكن إزالة الأغنية التي تُشغَّل الآن");
+            } else if (curPl != null) { Store.removeFrom(curPl, new ArrayList<>(selected)); }
+            exitSelect(); applyFilter();
+        });
+        selBar.addView(selRemove, new LinearLayout.LayoutParams(Ui.dp(46), Ui.dp(48)));
+        mainPage.addView(selBar, new LinearLayout.LayoutParams(-1, -2));
+
+        FrameLayout body = new FrameLayout(ctx);
+        bodyFrame = body;
+        list = new ListView(ctx);
+        list.setDivider(null);
+        list.setDividerHeight(0);
+        list.setClipToPadding(false);
+        list.setVerticalScrollBarEnabled(false);
+        list.setOverScrollMode(OVER_SCROLL_NEVER);
+        list.setSelector(new ColorDrawable(0x00000000));
+        adapter = new SongAdapter();
+        list.setAdapter(adapter);
+        list.setOnTouchListener((v, e) -> { lastX = e.getRawX(); lastY = e.getRawY(); return false; });
+        list.setOnItemClickListener((p, v, pos, id) -> {
+            hideKeyboard();
+            if (selectMode) { toggleSel(pos); return; }
+            if (mode == 4) { Track c4 = PlayerService.current(); if (c4 != null && shown.get(pos).id == c4.id) { openPlayer(true); return; } PlayerService.playAt(ctx, PlayerService.queue.indexOf(shown.get(pos))); return; }
+            Track cur0 = PlayerService.current();
+            if (cur0 != null && shown.get(pos).id == cur0.id) { openPlayer(true); return; }
+            PlayerService.start(ctx, new ArrayList<>(shown), pos);
+        });
+        list.setOnItemLongClickListener((p, v, pos, id) -> {
+            if (selectMode) { toggleSel(pos); return true; }
+            showTrackMenu(shown.get(pos));
+            return true;
+        });
+        body.addView(list, new LayoutParams(-1, -1));
+
+        emptyBox = new LinearLayout(ctx);
+        emptyBox.setOrientation(LinearLayout.VERTICAL);
+        emptyBox.setGravity(Gravity.CENTER);
+        emptyBox.setPadding(Ui.dp(40), 0, Ui.dp(40), Ui.dp(80));
+        ArtView ico = new ArtView(ctx);
+        ico.radiusDp = 28;
+        emptyBox.addView(ico, new LinearLayout.LayoutParams(Ui.dp(96), Ui.dp(96)));
+        emptyTv = tv(16, Ui.text2, false);
+        emptyTv.setSingleLine(false);
+        emptyTv.setGravity(Gravity.CENTER);
+        emptyTv.setTextAlignment(TEXT_ALIGNMENT_CENTER);
+        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(-2, -2);
+        ep.topMargin = Ui.dp(20);
+        emptyBox.addView(emptyTv, ep);
+        emptyBtn = tv(15, 0xFFFFFFFF, true);
+        emptyBtn.setGravity(Gravity.CENTER);
+        emptyBtn.setBackground(round(Ui.ACCENT, 26));
+        emptyBtn.setPadding(Ui.dp(28), 0, Ui.dp(28), 0);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, Ui.dp(52));
+        bp.topMargin = Ui.dp(20);
+        emptyBox.addView(emptyBtn, bp);
+        emptyBox.setVisibility(GONE);
+        body.addView(emptyBox, new LayoutParams(-1, -1));
+        plBox = new LinearLayout(ctx);
+        plBox.setOrientation(LinearLayout.VERTICAL);
+        plBox.setVisibility(GONE);
+        LinearLayout newRow = new LinearLayout(ctx);
+        newRow.setGravity(Gravity.CENTER_VERTICAL);
+        newRow.setBackground(round(Ui.dark ? 0x26FC4058 : 0x1AFC4058, 18));
+        newRow.setPadding(Ui.dp(16), 0, Ui.dp(16), 0);
+        IconView plus = new IconView(ctx, Ui.PLUS, Ui.ACCENT);
+        plus.setClickable(false);
+        newRow.addView(plus, new LinearLayout.LayoutParams(Ui.dp(32), Ui.dp(32)));
+        TextView nt = tv(16, Ui.ACCENT, true);
+        nt.setText("قائمة تشغيل جديدة");
+        LinearLayout.LayoutParams ntp = new LinearLayout.LayoutParams(0, -2, 1f);
+        ntp.setMarginStart(Ui.dp(10));
+        newRow.addView(nt, ntp);
+        newRow.setOnClickListener(v -> askName("قائمة تشغيل جديدة", "", "إنشاء", name -> { Store.create(name); plAdapter.notifyDataSetChanged(); updateCount(); }));
+        LinearLayout.LayoutParams nrp = new LinearLayout.LayoutParams(-1, Ui.dp(56));
+        nrp.setMargins(Ui.dp(20), Ui.dp(6), Ui.dp(20), Ui.dp(6));
+        plBox.addView(newRow, nrp);
+        plList = new ListView(ctx);
+        plList.setDivider(null);
+        plList.setClipToPadding(false);
+        plList.setVerticalScrollBarEnabled(false);
+        plList.setOverScrollMode(OVER_SCROLL_NEVER);
+        plList.setSelector(new ColorDrawable(0));
+        plAdapter = new PlAdapter();
+        plList.setAdapter(plAdapter);
+        plList.setOnTouchListener((v, e) -> { lastX = e.getRawX(); lastY = e.getRawY(); return false; });
+        plList.setOnItemClickListener((p, v, pos, id) -> setMode(3, Store.lists.get(pos)));
+        plList.setOnItemLongClickListener((p, v, pos, id) -> { showPlaylistMenu(v, Store.lists.get(pos)); return true; });
+        plBox.addView(plList, new LinearLayout.LayoutParams(-1, 0, 1f));
+        TextView plEmpty = tv(15, Ui.text2, false);
+        plEmpty.setSingleLine(false);
+        plEmpty.setTextAlignment(TEXT_ALIGNMENT_CENTER);
+        plEmpty.setGravity(Gravity.CENTER);
+        plEmpty.setText("لا توجد قوائم تشغيل بعد.\nأنشئ قائمة، ثم أضف إليها الأغاني بالضغط المطول على أي أغنية.");
+        plEmpty.setPadding(Ui.dp(40), Ui.dp(30), Ui.dp(40), 0);
+        plList.setEmptyView(plEmpty);
+        plBox.addView(plEmpty, new LinearLayout.LayoutParams(-1, -2));
+        body.addView(plBox, new LayoutParams(-1, -1));
+        albumBox = new LinearLayout(ctx);
+        albumBox.setOrientation(LinearLayout.VERTICAL);
+        albumBox.setVisibility(GONE);
+        albumList = new ListView(ctx);
+        albumList.setDivider(null);
+        albumList.setClipToPadding(false);
+        albumList.setVerticalScrollBarEnabled(false);
+        albumList.setOverScrollMode(OVER_SCROLL_NEVER);
+        albumList.setSelector(new ColorDrawable(0));
+        albumAdapter = new AlbumAdapter();
+        albumList.setAdapter(albumAdapter);
+        albumList.setOnItemClickListener((p, v, pos, id) -> setMode(mode == 7 ? 8 : 6, null, (mode == 7 ? artists : albums).get(pos)));
+        albumBox.addView(albumList, new LinearLayout.LayoutParams(-1, 0, 1f));
+        TextView alEmpty = tv(15, Ui.text2, false);
+        alEmpty.setSingleLine(false);
+        alEmpty.setTextAlignment(TEXT_ALIGNMENT_CENTER);
+        alEmpty.setGravity(Gravity.CENTER);
+        alEmpty.setText("لا توجد ألبومات.");
+        alEmpty.setPadding(Ui.dp(40), Ui.dp(30), Ui.dp(40), 0);
+        albumList.setEmptyView(alEmpty);
+        albumBox.addView(alEmpty, new LinearLayout.LayoutParams(-1, -2));
+        body.addView(albumBox, new LayoutParams(-1, -1));
+        mainPage.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
+        addView(mainPage, new LayoutParams(-1, -1));
+    }
+
+    private void openSearch(boolean open) {
+        searchRow.setVisibility(open ? VISIBLE : GONE);
+        layoutBars();
+        if (open) {
+            searchEt.requestFocus();
+            ((InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(searchEt, 0);
+        } else {
+            searchEt.setText("");
+            hideKeyboard();
+        }
+    }
+
+    private void layoutBars() {
+        boolean sr = searchRow.getVisibility() == VISIBLE;
+        header.setVisibility(selectMode || sr ? GONE : VISIBLE);
+        selBar.setVisibility(selectMode ? VISIBLE : GONE);
+        chipsScroll.setVisibility(selectMode || sr || mode == 3 || mode == 6 || mode == 8 ? GONE : VISIBLE);
+        actionsRow.setVisibility(!selectMode && !sr && (mode == 3 || mode == 6 || mode == 8) ? VISIBLE : GONE);
+        selBar.setPadding(Ui.dp(12), insetTop + Ui.dp(10), Ui.dp(8), Ui.dp(8));
+        selRemove.setVisibility(mode == 3 || mode == 4 ? VISIBLE : GONE);
+    }
+
+    void openAlbumForPreview(int i) { setMode(6, null, albums.get(i)); }
+    void openArtistForPreview(int i) { setMode(8, null, artists.get(i)); }
+
+    void closeSearch() { openSearch(false); }
+
+    boolean searchOpen() { return searchRow.getVisibility() == VISIBLE; }
+
+    private void hideKeyboard() {
+        ((InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(getWindowToken(), 0);
+        searchEt.clearFocus();
+    }
+
+    private List<Track> base() {
+        if (mode == 1) {
+            ArrayList<Track> r = new ArrayList<>();
+            for (Track t : all) if (Store.isFav(t.id)) r.add(t);
+            return r;
+        }
+        if (mode == 4) return new ArrayList<>(PlayerService.queue);
+        if (mode == 9 || mode == 10) {
+            Stats.load(ctx);
+            java.util.HashMap<Long, Track> byId = new java.util.HashMap<>();
+            for (Track t : all) byId.put(t.id, t);
+            ArrayList<Track> r = new ArrayList<>();
+            for (long id : (mode == 9 ? Stats.recent() : Stats.mostPlayed())) { Track t = byId.get(id); if (t != null && r.size() < 100) r.add(t); }
+            return r;
+        }
+        if ((mode == 6 || mode == 8) && curAlbum != null) {
+            ArrayList<Track> r = new ArrayList<>();
+            for (Track t : all) if ((mode == 8 ? artistKey(t) : albumKey(t)).equals(curAlbum.key)) r.add(t);
+            return r;
+        }
+        if (mode == 3 && curPl != null) {
+            java.util.HashMap<Long, Track> m = new java.util.HashMap<>();
+            for (Track t : raw) m.put(t.id, t);
+            ArrayList<Track> r = new ArrayList<>();
+            for (long id : curPl.ids) { Track t = m.get(id); if (t != null) r.add(t); }
+            return r;
+        }
+        return all;
+    }
+
+    private void applyFilter() {
+        List<Track> b = base();
+        String q = searchEt.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+        if (q.isEmpty()) shown = b;
+        else {
+            ArrayList<Track> r = new ArrayList<>();
+            for (Track t : b) if (t.search.contains(q)) r.add(t);
+            shown = r;
+        }
+        adapter.notifyDataSetChanged();
+        updateCount();
+        if (mode == 2 || mode == 5 || mode == 7 || all.isEmpty()) { if (mode == 2 || mode == 5 || mode == 7) emptyBox.setVisibility(GONE); return; }
+        if (shown.isEmpty()) {
+            String msg = !q.isEmpty() ? "لا توجد نتائج مطابقة"
+                    : mode == 1 ? "لم تضف أي أغنية إلى المفضلة بعد.\nاضغط مطولاً على أغنية ثم اختر «إضافة إلى المفضلة»."
+                    : mode == 9 ? "لم تُشغَّل أي أغنية بعد.\nستظهر هنا آخر الأغاني التي استمعت إليها."
+                    : mode == 10 ? "ستظهر هنا الأغاني التي تستمع إليها أكثر\nبعد أن تشغّل بعضها."
+                    : mode == 4 ? "لا توجد قائمة تشغيل حالية.\nشغّل أغنية، أو اضغط مطولاً على أغنية ثم اختر «إضافة إلى قائمة التشغيل الحالية»."
+                    : "هذه القائمة فارغة.\nاضغط مطولاً على أغنية في «الكل» ثم اختر «إضافة إلى قائمة تشغيل».";
+            showEmpty(msg, null, null);
+        } else emptyBox.setVisibility(GONE);
+    }
+
+    private void updateCount() {
+        if (mode == 0) countTv.setText(countText(all.size()));
+        else if (mode == 1) countTv.setText(countText(base().size()));
+        else if (mode == 7) countTv.setText(artists.isEmpty() ? "لا يوجد فنانون" : artists.size() == 1 ? "فنان واحد" : artists.size() == 2 ? "فنانان" : artists.size() + (artists.size() <= 10 ? " فنانين" : " فنان"));
+        else if (mode == 5) countTv.setText(albums.isEmpty() ? "لا توجد ألبومات" : albums.size() == 1 ? "ألبوم واحد" : albums.size() == 2 ? "ألبومان" : albums.size() + (albums.size() <= 10 ? " ألبومات" : " ألبوم"));
+        else if (mode == 2) countTv.setText(Store.lists.isEmpty() ? "لا توجد قوائم" : Store.lists.size() == 1 ? "قائمة واحدة" : Store.lists.size() == 2 ? "قائمتان" : Store.lists.size() + (Store.lists.size() <= 10 ? " قوائم" : " قائمة"));
+        else countTv.setText(countText(base().size()));
+        if (selectMode) selCount.setText(selected.size() + " محدد");
+    }
+
+    void setMode(int m, Store.Playlist pl) { setMode(m, pl, null); }
+
+    void setMode(int m, Store.Playlist pl, Album al) {
+        if (selectMode) exitSelect();
+        if (m >= 5 && m <= 8) buildAlbums();
+        if ((m == 6 || m == 8) && al != null) curAlbum = al;
+        if (searchRow.getVisibility() == VISIBLE) openSearch(false);
+        mode = m; curPl = pl;
+        boolean detail = m == 3 || m == 6 || m == 8, idx = m == 2 || m == 5 || m == 7;
+        for (int i = 0; i < 8; i++) {
+            boolean on = i == (m == 9 ? 6 : m == 10 ? 7 : m == 3 ? 2 : m == 4 ? 5 : m == 5 || m == 6 ? 3 : m == 7 || m == 8 ? 4 : m);
+            chips[i].setTextColor(on ? 0xFFFFFFFF : Ui.text);
+            chips[i].setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            chips[i].setBackground(round(on ? Ui.ACCENT : Ui.card, 19));
+        }
+        backBtn.setVisibility(detail ? VISIBLE : GONE);
+        moreBtn.setVisibility(m == 3 ? VISIBLE : GONE);
+        moreBtn.set(m == 4 ? Ui.CLEAR_LIST : Ui.PENCIL, Ui.text);
+        moreBtn.setContentDescription(m == 4 ? "مسح الأغاني التالية" : "تعديل القائمة");
+        searchBtn.setVisibility(idx ? GONE : VISIBLE);
+        sortBtn.setVisibility(detail || idx || m == 4 || m >= 9 ? GONE : VISIBLE);
+        if (m == 4) { moreBtn.setVisibility(VISIBLE); }
+        setBtn.setVisibility(detail ? GONE : VISIBLE);
+        list.setVisibility(idx ? GONE : VISIBLE);
+        plBox.setVisibility(m == 2 ? VISIBLE : GONE);
+        albumBox.setVisibility(m == 5 || m == 7 ? VISIBLE : GONE);
+        titleTv.setText(m == 3 && pl != null ? pl.name : (m == 6 || m == 8) && curAlbum != null ? curAlbum.name : "الموسيقى");
+        plAdapter.notifyDataSetChanged();
+        albumAdapter.notifyDataSetChanged();
+        layoutBars();
+        applyFilter();
+        bodyFrame.setAlpha(0f);
+        bodyFrame.animate().alpha(1f).setDuration(180).start();
+    }
+
+    /** Back press: true if handled. */
+    boolean consumeBack() {
+        if (selectMode) { exitSelect(); return true; }
+        if (mode == 3) { setMode(2, null); return true; }
+        if (mode == 6) { setMode(5, null); return true; }
+        if (mode == 8) { setMode(7, null); return true; }
+        if (mode != 0) { setMode(0, null); return true; }
+        return false;
+    }
+
+    private void playCurrent(boolean shuffle) {
+        List<Track> b = new ArrayList<>(base());
+        if (b.isEmpty()) return;
+        PlayerService.shuffle = shuffle;
+        PlayerService.start(ctx, b, shuffle ? new java.util.Random().nextInt(b.size()) : 0);
+        PlayerService.notifyAllListeners();
+    }
+
+    // ---------- selection ----------
+    private void enterSelect(Track t) {
+        if (searchRow.getVisibility() == VISIBLE) { hideKeyboard(); }
+        selectMode = true;
+        selected.clear();
+        selected.add(t.id);
+        layoutBars();
+        updateSel();
+        adapter.notifyDataSetChanged();
+    }
+
+    private void exitSelect() {
+        selectMode = false;
+        selected.clear();
+        layoutBars();
+        adapter.notifyDataSetChanged();
+    }
+
+    private void toggleSel(int pos) {
+        long id = shown.get(pos).id;
+        if (!selected.remove(id)) selected.add(id);
+        if (selected.isEmpty()) { exitSelect(); return; }
+        updateSel();
+        adapter.notifyDataSetChanged();
+    }
+
+    private void updateSel() {
+        selCount.setText(selected.size() + " محدد");
+        boolean allFav = true;
+        for (long id : selected) if (!Store.isFav(id)) { allFav = false; break; }
+        selHeart.set(allFav ? Ui.HEART_FILL : Ui.HEART, allFav ? Ui.ACCENT : Ui.text);
+    }
+
+    private void favSelected() {
+        boolean allFav = true;
+        for (long id : selected) if (!Store.isFav(id)) { allFav = false; break; }
+        if (allFav) Store.favs.removeAll(selected); else Store.favs.addAll(selected);
+        Store.save();
+        toast(allFav ? "أزيلت من المفضلة" : "أضيفت إلى المفضلة");
+        exitSelect();
+        applyFilter();
+        refresh();
+    }
+
+    private void toast(String m) { android.widget.Toast.makeText(ctx, m, android.widget.Toast.LENGTH_SHORT).show(); }
+
+    // ---------- player page menu and tag editing ----------
+    private void showPlayerMenu() {
+        final Track t = PlayerService.current();
+        if (t == null) return;
+        final boolean fav = Store.isFav(t.id);
+        showMenu(new String[]{"تعديل بيانات الملف", "معلومات الملف", PlayerService.speed == 1f ? "سرعة التشغيل" : "سرعة التشغيل (" + speedText(PlayerService.speed) + ")", "حذف من قائمة التشغيل الحالية", "إضافة إلى قائمة تشغيل…", fav ? "إزالة من المفضلة" : "إضافة إلى المفضلة"},
+                new Runnable[]{
+                        () -> showEditTags(t),
+                        () -> showFileInfo(t),
+                        () -> showSpeedDialog(),
+                        () -> {
+                            PlayerService.removeCurrent();
+                            toast("حُذفت من قائمة التشغيل الحالية");
+                            if (PlayerService.current() == null) openPlayer(false);
+                            if (mode == 4) applyFilter();
+                            refresh();
+                        },
+                        () -> showAddToPlaylist(new ArrayList<>(java.util.Collections.singletonList(t.id)), false),
+                        () -> { Store.toggleFav(t.id); toast(fav ? "أزيلت من المفضلة" : "أضيفت إلى المفضلة"); applyFilter(); refresh(); }},
+                null);
+    }
+
+    // ---------- lyrics, speed, equalizer ----------
+    private void toggleLyrics() {
+        if (lyricsShown) { hideLyrics(true); return; }
+        final Track t = PlayerService.current();
+        if (t == null) return;
+        lyricsShown = true;
+        lyricsBox.setAlpha(0f);
+        lyricsBox.setVisibility(VISIBLE);
+        lyricsBox.animate().alpha(1f).setDuration(180).start();
+        String c = lyricsCache.get(t.id);
+        if (c != null) setLyricsText(c);
+        else {
+            lyricsTv.setText("");
+            pool.execute(() -> {
+                TagIo.Info i = TagIo.read(ctx, t);
+                final String ly = i.lyrics == null ? "" : i.lyrics.trim();
+                h.post(() -> { lyricsCache.put(t.id, ly); if (lyricsShown && lastTrackId == t.id) setLyricsText(ly); });
+            });
+        }
+    }
+
+    void showLyricsNow(String text) { lyricsShown = true; lyricsBox.setVisibility(VISIBLE); lyricsBox.setAlpha(1f); setLyricsText(text); }
+
+    private void setLyricsText(String ly) {
+        if (ly.isEmpty()) {
+            lyricsTv.setTextColor(Ui.text2);
+            lyricsTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            lyricsTv.setText("لا توجد كلمات لهذه الأغنية.\nلإضافتها: ⋮ ثم «تعديل بيانات الملف».");
+        } else {
+            lyricsTv.setTextColor(Ui.text);
+            lyricsTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+            lyricsTv.setText(ly);
+        }
+        lyricsSv.scrollTo(0, 0);
+    }
+
+    private void hideLyrics(boolean animate) {
+        if (!lyricsShown) return;
+        lyricsShown = false;
+        if (animate) lyricsBox.animate().alpha(0f).setDuration(160).withEndAction(() -> { if (!lyricsShown) lyricsBox.setVisibility(GONE); }).start();
+        else { lyricsBox.animate().cancel(); lyricsBox.setVisibility(GONE); }
+    }
+
+    static String speedText(float s) {
+        String x = s == (int) s ? String.valueOf((int) s) : String.valueOf(s);
+        return x + "x";
+    }
+
+    private void showSpeedDialog() { dialog(buildSpeedBox()); }
+
+    private LinearLayout buildSpeedBox() {
+        LinearLayout box = dialogBox("سرعة التشغيل");
+        final float[] sp = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
+        for (final float v : sp) {
+            boolean on = Math.abs(PlayerService.speed - v) < 0.01f;
+            TextView r = tv(16, on ? 0xFFFFFFFF : Ui.text, on);
+            r.setText(speedText(v) + (v == 1f ? "  (عادي)" : ""));
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(Ui.dp(18), 0, Ui.dp(18), 0);
+            r.setBackground(round(on ? Ui.ACCENT : Ui.card, 16));
+            r.setOnClickListener(x -> { PlayerService.setSpeed(ctx, v); if (dlg != null) dlg.dismiss(); });
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Ui.dp(46));
+            p.topMargin = Ui.dp(8);
+            box.addView(r, p);
+        }
+        return box;
+    }
+
+    private static String eqName(String n) {
+        switch (n.toLowerCase(java.util.Locale.ENGLISH)) {
+            case "normal": return "عادي"; case "classical": return "كلاسيكي"; case "dance": return "رقص";
+            case "flat": return "مسطّح"; case "folk": return "شعبي"; case "heavy metal": return "ميتال";
+            case "hip hop": return "هيب هوب"; case "jazz": return "جاز"; case "pop": return "بوب"; case "rock": return "روك";
+            default: return n;
+        }
+    }
+
+    private LinearLayout buildEqBox(final int[] freq, final int[] lv, final short[] range, final int[][] presets, final String[] presetNames) {
+        final int n = freq.length;
+        final LinearLayout box = dialogBox("المعادل الصوتي");
+        LinearLayout sw = switchRow("تفعيل المعادل", null, Prefs.eqOn(ctx), on -> { Prefs.sp(ctx).edit().putBoolean("eqOn", on).apply(); PlayerService.settingsChanged(); });
+        LinearLayout.LayoutParams swp = new LinearLayout.LayoutParams(-1, -2);
+        swp.topMargin = Ui.dp(12);
+        box.addView(sw, swp);
+        final SeekBar[] bars = new SeekBar[n];
+        final TextView[] vals = new TextView[n];
+        LinearLayout form = new LinearLayout(ctx);
+        form.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < n; i++) {
+            final int k = i;
+            LinearLayout row = new LinearLayout(ctx);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView fl = tv(13, Ui.text2, false);
+            int hz = freq[i];
+            fl.setText(hz >= 1000 ? String.format(java.util.Locale.ENGLISH, "%.1f", hz / 1000f).replace(".0", "") + " كيلوهرتز" : hz + " هرتز");
+            row.addView(fl, new LinearLayout.LayoutParams(Ui.dp(84), -2));
+            SeekBar sb = new SeekBar(ctx);
+            sb.setLayoutDirection(LAYOUT_DIRECTION_LTR);
+            sb.setMax(range[1] - range[0]);
+            sb.setProgress(lv[i] - range[0]);
+            sb.getProgressDrawable().setTint(Ui.ACCENT);
+            sb.getThumb().setTint(Ui.ACCENT);
+            bars[i] = sb;
+            TextView vt = tv(12.5f, Ui.text, false);
+            vt.setTextDirection(TEXT_DIRECTION_LTR);
+            vt.setGravity(Gravity.CENTER);
+            vals[i] = vt;
+            vt.setText(dbText(lv[i]));
+            sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar s, int p, boolean user) {
+                    if (!user) return;
+                    lv[k] = p + range[0];
+                    vals[k].setText(dbText(lv[k]));
+                }
+                @Override public void onStartTrackingTouch(SeekBar s) {}
+                @Override public void onStopTrackingTouch(SeekBar s) { Prefs.setEqLevels(ctx, lv); PlayerService.settingsChanged(); }
+            });
+            row.addView(sb, new LinearLayout.LayoutParams(0, Ui.dp(40), 1f));
+            row.addView(vt, new LinearLayout.LayoutParams(Ui.dp(64), -2));
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+            rp.topMargin = Ui.dp(6);
+            form.addView(row, rp);
+        }
+        LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, -2);
+        fp.topMargin = Ui.dp(14);
+        box.addView(form, fp);
+        LinearLayout btns = new LinearLayout(ctx);
+        final TextView preset = button("الإعدادات الجاهزة", false);
+        TextView reset = button("إعادة الضبط", false);
+        final Runnable setAll = () -> {
+            for (int i = 0; i < n; i++) { bars[i].setProgress(lv[i] - range[0]); vals[i].setText(dbText(lv[i])); }
+            Prefs.setEqLevels(ctx, lv); PlayerService.settingsChanged();
+        };
+        preset.setOnClickListener(v -> {
+            int[] loc = new int[2]; v.getLocationOnScreen(loc);
+            lastX = loc[0] + v.getWidth() / 2f; lastY = loc[1] + v.getHeight() * 0.5f;
+            Runnable[] acts = new Runnable[presetNames.length];
+            String[] labels = new String[presetNames.length];
+            for (int i = 0; i < acts.length; i++) {
+                final int pi = i;
+                labels[i] = eqName(presetNames[i]);
+                acts[i] = () -> { for (int b = 0; b < n; b++) lv[b] = presets[pi][b]; setAll.run(); };
+            }
+            if (acts.length > 0) showMenu(labels, acts, null, Ui.SETTINGS);
+        });
+        reset.setOnClickListener(v -> { for (int b = 0; b < n; b++) lv[b] = 0; setAll.run(); });
+        btns.addView(preset, new LinearLayout.LayoutParams(0, Ui.dp(44), 1f));
+        LinearLayout.LayoutParams rsp = new LinearLayout.LayoutParams(0, Ui.dp(44), 1f);
+        rsp.setMarginStart(Ui.dp(8));
+        btns.addView(reset, rsp);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
+        bp.topMargin = Ui.dp(16);
+        box.addView(btns, bp);
+        return box;
+    }
+
+    private static String dbText(int mb) { return String.format(java.util.Locale.ENGLISH, "%+.1f dB", mb / 100f).replace("+0.0", "0.0").replace("-0.0", "0.0"); }
+
+    private void showEqDialog() {
+        try {
+            int sid = ((android.media.AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE)).generateAudioSessionId();
+            android.media.audiofx.Equalizer e = new android.media.audiofx.Equalizer(0, sid);
+            int n = e.getNumberOfBands();
+            int[] freq = new int[n];
+            for (short i = 0; i < n; i++) freq[i] = e.getCenterFreq(i) / 1000;
+            short[] range = e.getBandLevelRange();
+            int np = e.getNumberOfPresets();
+            int[][] pr = new int[np][n];
+            String[] pn = new String[np];
+            for (short p = 0; p < np; p++) {
+                pn[p] = e.getPresetName(p);
+                e.usePreset(p);
+                for (short b = 0; b < n; b++) pr[p][b] = e.getBandLevel(b);
+            }
+            e.release();
+            dialog(buildEqBox(freq, Prefs.eqLevels(ctx, n), range, pr, pn));
+        } catch (Throwable t) {
+            toast("المعادل الصوتي غير متاح على هذا الجهاز");
+        }
+    }
+
+    private LinearLayout switchRow(String title, String subtitle, boolean on, final java.util.function.Consumer<Boolean> cb) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(round(Ui.card, 18));
+        row.setPadding(Ui.dp(16), Ui.dp(12), Ui.dp(16), Ui.dp(12));
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView a = tv(16, Ui.text, false);
+        a.setText(title);
+        col.addView(a);
+        if (subtitle != null) {
+            TextView b = tv(12.5f, Ui.text2, false);
+            b.setSingleLine(false);
+            b.setText(subtitle);
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
+            bp.topMargin = Ui.dp(4);
+            col.addView(b, bp);
+        }
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        android.widget.Switch sw = new android.widget.Switch(ctx);
+        sw.setChecked(on);
+        int[][] st = {{android.R.attr.state_checked}, {}};
+        sw.setThumbTintList(new android.content.res.ColorStateList(st, new int[]{0xFFFFFFFF, Ui.dark ? 0xFFB0B0B8 : 0xFFFFFFFF}));
+        sw.setTrackTintList(new android.content.res.ColorStateList(st, new int[]{Ui.ACCENT, Ui.dark ? 0xFF4A4A52 : 0xFFC9C5C5}));
+        sw.setOnCheckedChangeListener((v, c) -> cb.accept(c));
+        row.addView(sw, new LinearLayout.LayoutParams(-2, -2));
+        return row;
+    }
+
+    private LinearLayout actionRow(String title, String subtitle, Runnable r) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(round(Ui.card, 18));
+        row.setPadding(Ui.dp(16), Ui.dp(12), Ui.dp(16), Ui.dp(12));
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView a = tv(16, Ui.text, false);
+        a.setText(title);
+        col.addView(a);
+        if (subtitle != null) {
+            TextView b = tv(12.5f, Ui.text2, false);
+            b.setSingleLine(false);
+            b.setText(subtitle);
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
+            bp.topMargin = Ui.dp(4);
+            col.addView(b, bp);
+        }
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        row.setOnClickListener(v -> r.run());
+        return row;
+    }
+
+    private void doExport() {
+        if (host == null) return;
+        if (Store.favs.isEmpty() && Store.lists.isEmpty()) { toast("لا توجد قوائم أو مفضلة لتصديرها"); return; }
+        try {
+            byte[] data = Backup.export(raw);
+            host.exportFile("LocalMusic-backup.json", data, () -> toast("تم حفظ الملف"));
+        } catch (Exception e) { toast("تعذر إنشاء الملف"); }
+    }
+
+    private void doImport() {
+        if (host == null) return;
+        host.importFile(bytes -> {
+            if (bytes == null) { toast("تعذر قراءة الملف"); return; }
+            try {
+                Backup.Result r = Backup.importFrom(bytes, raw);
+                plAdapter.notifyDataSetChanged();
+                applyFilter();
+                refresh();
+                String msg = "تم الاستيراد: " + r.lists + " قوائم جديدة، " + r.songs + " أغنية في القوائم، " + r.favs + " في المفضلة";
+                if (r.missing > 0) msg += "\nلم يُعثر على " + r.missing + " أغنية في هذا الهاتف";
+                toast(msg);
+            } catch (Exception e) { toast("هذا الملف ليس نسخة احتياطية من هذا التطبيق"); }
+        });
+    }
+
+    private LinearLayout previewEqBox() {
+        int[] fr = {60, 230, 910, 3600, 14000};
+        int[] lv = {300, 100, 0, -200, 400};
+        return buildEqBox(fr, lv, new short[]{-1500, 1500}, new int[0][0], new String[0]);
+    }
+    void scrollSettings(int dp) { if (settingsContent != null) { ((FrameLayout.LayoutParams) settingsContent.getLayoutParams()).topMargin = -Ui.dp(dp); settingsContent.requestLayout(); } }
+
+    private void showFileInfo(final Track t) {
+        pool.execute(() -> {
+            final FileInfo fi = FileInfo.load(ctx, t);
+            h.post(() -> dialog(buildInfoBox(t, fi, playerArt)));
+        });
+    }
+
+    private LinearLayout infoCell(String label, String value) {
+        LinearLayout c = new LinearLayout(ctx);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(Ui.dp(16), Ui.dp(12), Ui.dp(16), Ui.dp(12));
+        c.setBackground(round(Ui.card, 14));
+        TextView l = tv(12, Ui.text2, false);
+        l.setText(label);
+        TextView v = tv(16, Ui.text, false);
+        v.setSingleLine(false);
+        v.setText(value);
+        v.setTextAlignment(TEXT_ALIGNMENT_VIEW_START);
+        c.addView(l, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-1, -2);
+        vp.topMargin = Ui.dp(2);
+        c.addView(v, vp);
+        return c;
+    }
+
+    private void infoRow(LinearLayout form, String l1, String v1, String l2, String v2) {
+        LinearLayout row = new LinearLayout(ctx);
+        LinearLayout.LayoutParams a = new LinearLayout.LayoutParams(0, -1, 1f);
+        row.addView(infoCell(l1, v1), a);
+        if (l2 != null) {
+            LinearLayout.LayoutParams b = new LinearLayout.LayoutParams(0, -1, 1f);
+            b.setMarginStart(Ui.dp(8));
+            row.addView(infoCell(l2, v2), b);
+        }
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+        rp.topMargin = Ui.dp(8);
+        form.addView(row, rp);
+    }
+
+    private void infoSection(LinearLayout form, String title) {
+        TextView s = tv(14, Ui.ACCENT, true);
+        s.setText(title);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.topMargin = Ui.dp(18);
+        form.addView(s, p);
+    }
+
+    LinearLayout buildInfoBox(Track t, FileInfo f, Bitmap art) {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(18), Ui.dp(18), Ui.dp(18), Ui.dp(10));
+        LinearLayout form = new LinearLayout(ctx);
+        form.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout head = new LinearLayout(ctx);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(Ui.dp(14), Ui.dp(14), Ui.dp(14), Ui.dp(14));
+        head.setBackground(round(Ui.card, 20));
+        ArtView cv = new ArtView(ctx);
+        cv.radiusDp = 14;
+        cv.set(art, t.id);
+        head.addView(cv, new LinearLayout.LayoutParams(Ui.dp(64), Ui.dp(64)));
+        LinearLayout tc = new LinearLayout(ctx);
+        tc.setOrientation(LinearLayout.VERTICAL);
+        TextView tt = tv(17, Ui.text, true);
+        tt.setSingleLine(false);
+        tt.setMaxLines(2);
+        tt.setText(t.title);
+        TextView ta = tv(14, Ui.text2, false);
+        ta.setText(t.artist);
+        tc.addView(tt, new LinearLayout.LayoutParams(-1, -2));
+        tc.addView(ta, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams tcp = new LinearLayout.LayoutParams(0, -2, 1f);
+        tcp.setMarginStart(Ui.dp(14));
+        head.addView(tc, tcp);
+        form.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        infoSection(form, "حول الأغنية");
+        infoRow(form, "الألبوم", f.album, "المدة", f.duration);
+        infoRow(form, "رقم الأغنية", f.track, "رقم القرص", f.disc);
+        infoRow(form, "السنة", f.year, "التصنيف", f.genre);
+        infoSection(form, "حول الملف");
+        infoRow(form, "النوع", f.type, "الحجم", f.size);
+        infoRow(form, "القنوات", f.channels, "معدل البت", f.bitrate);
+        infoRow(form, "تاريخ التعديل", f.modified, "ضمن مكتبة الوسائط", f.inLib);
+        infoRow(form, "المسار", f.path, null, null);
+        ScrollView sv = new ScrollView(ctx);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.addView(form, new LayoutParams(-1, -2));
+        int maxH = (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.72f);
+        box.addView(new MaxHeight(ctx, sv, maxH), new LinearLayout.LayoutParams(-1, -2));
+        TextView ok = button("إغلاق", false);
+        ok.setOnClickListener(v -> { if (dlg != null) dlg.dismiss(); });
+        LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(-1, Ui.dp(46));
+        op.topMargin = Ui.dp(8);
+        box.addView(ok, op);
+        return box;
+    }
+
+    private void showEditTags(final Track t) {
+        pool.execute(() -> {
+            final TagIo.Info info = TagIo.read(ctx, t);
+            h.post(() -> dialog(buildEditBox(t, info)));
+        });
+    }
+
+    private EditText field(String hint, String value, boolean multi) {
+        EditText et = new EditText(ctx);
+        et.setHint(hint);
+        et.setHintTextColor(Ui.text2);
+        et.setTextColor(Ui.text);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        et.setTextAlignment(TEXT_ALIGNMENT_VIEW_START);
+        et.setBackground(round(Ui.card, 16));
+        et.setText(value);
+        if (multi) {
+            et.setSingleLine(false);
+            et.setGravity(Gravity.TOP | Gravity.START);
+            et.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+            et.setMinHeight(Ui.dp(130));
+            et.setPadding(Ui.dp(16), Ui.dp(12), Ui.dp(16), Ui.dp(12));
+        } else {
+            et.setSingleLine(true);
+            et.setPadding(Ui.dp(16), 0, Ui.dp(16), 0);
+        }
+        return et;
+    }
+
+    LinearLayout buildEditBox(final Track t, final TagIo.Info info) {
+        LinearLayout box = dialogBox("تعديل بيانات الملف");
+        LinearLayout form = new LinearLayout(ctx);
+        form.setOrientation(LinearLayout.VERTICAL);
+        final byte[][] cover = {info.cover};
+        final boolean[] changed = {false};
+        final String[] mime = {info.coverMime};
+        if (info.mp3) {
+            LinearLayout cr = new LinearLayout(ctx);
+            cr.setGravity(Gravity.CENTER_VERTICAL);
+            final ArtView cv = new ArtView(ctx);
+            cv.radiusDp = 16;
+            cv.set(cover[0] == null ? null : decodeCover(cover[0], 300), t.id);
+            cr.addView(cv, new LinearLayout.LayoutParams(Ui.dp(92), Ui.dp(92)));
+            LinearLayout bc = new LinearLayout(ctx);
+            bc.setOrientation(LinearLayout.VERTICAL);
+            TextView pick = button("تغيير الغلاف", false);
+            TextView rem = button("إزالة الغلاف", false);
+            pick.setOnClickListener(v -> {
+                if (host == null) return;
+                host.pickImage(uri -> pool.execute(() -> {
+                    final byte[] jpg = readCover(uri);
+                    h.post(() -> {
+                        if (jpg == null) { toast("تعذر قراءة الصورة"); return; }
+                        cover[0] = jpg; changed[0] = true; mime[0] = "image/jpeg";
+                        cv.set(decodeCover(jpg, 300), t.id);
+                    });
+                }));
+            });
+            rem.setOnClickListener(v -> { cover[0] = null; changed[0] = true; cv.set(null, t.id); });
+            LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(-1, Ui.dp(42));
+            LinearLayout.LayoutParams b2 = new LinearLayout.LayoutParams(-1, Ui.dp(42));
+            b2.topMargin = Ui.dp(8);
+            bc.addView(pick, b1);
+            bc.addView(rem, b2);
+            LinearLayout.LayoutParams bcp = new LinearLayout.LayoutParams(0, -2, 1f);
+            bcp.setMarginStart(Ui.dp(14));
+            cr.addView(bc, bcp);
+            form.addView(cr, new LinearLayout.LayoutParams(-1, -2));
+        }
+        final EditText eTitle = field("العنوان", info.title, false);
+        final EditText eArtist = field("الفنان", info.artist, false);
+        final EditText eYear = field("السنة", info.year, false);
+        eYear.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        eYear.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});
+        final EditText eLyr = info.mp3 ? field("الكلمات", info.lyrics, true) : null;
+        View[] vs = eLyr == null ? new View[]{eTitle, eArtist, eYear} : new View[]{eTitle, eArtist, eYear, eLyr};
+        for (View v : vs) {
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, v == eLyr ? -2 : Ui.dp(50));
+            p.topMargin = Ui.dp(v == eTitle && !info.mp3 ? 14 : 10);
+            form.addView(v, p);
+        }
+        if (!info.mp3) {
+            TextView note = tv(12.5f, Ui.text2, false);
+            note.setSingleLine(false);
+            note.setText(info.kind.isEmpty() ? "هذا النوع من الملفات يدعم تعديل العنوان والفنان والسنة فقط، وتُحفظ في مكتبة الهاتف." : "هذا النوع من الملفات يدعم تعديل العنوان والفنان والسنة فقط.");
+            LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-1, -2);
+            np.topMargin = Ui.dp(10);
+            form.addView(note, np);
+        }
+        ScrollView sv = new ScrollView(ctx);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.addView(form, new LayoutParams(-1, -2));
+        int maxH = (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.55f);
+        box.addView(new MaxHeight(ctx, sv, maxH), new LinearLayout.LayoutParams(-1, -2));
+        TextView ok = button("حفظ", true);
+        ok.setOnClickListener(v -> {
+            final String nt = eTitle.getText().toString().trim();
+            if (nt.isEmpty()) { toast("اكتب عنواناً للأغنية"); return; }
+            final Id3.Tag tag = new Id3.Tag();
+            tag.title = nt;
+            tag.artist = eArtist.getText().toString().trim();
+            tag.year = eYear.getText().toString().trim();
+            tag.lyrics = eLyr == null ? "" : eLyr.getText().toString();
+            tag.cover = cover[0]; tag.coverMime = mime[0]; tag.coverChanged = changed[0];
+            hideKeyboard();
+            if (dlg != null) dlg.dismiss();
+            saveTags(t, info, tag);
+        });
+        LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(-1, Ui.dp(48));
+        op.topMargin = Ui.dp(16);
+        box.addView(ok, op);
+        return box;
+    }
+
+    private Bitmap decodeCover(byte[] d, int px) {
+        try {
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeByteArray(d, 0, d.length, o);
+            int sm = 1;
+            while (o.outWidth / (sm * 2) >= px) sm *= 2;
+            o = new android.graphics.BitmapFactory.Options();
+            o.inSampleSize = sm;
+            return android.graphics.BitmapFactory.decodeByteArray(d, 0, d.length, o);
+        } catch (Exception e) { return null; }
+    }
+
+    /** Reads a picked image, scales it to at most 1000 px and returns JPEG bytes. */
+    private byte[] readCover(android.net.Uri u) {
+        try {
+            byte[] raw;
+            try (java.io.InputStream in = ctx.getContentResolver().openInputStream(u)) {
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                byte[] b = new byte[16384]; int k;
+                while ((k = in.read(b)) > 0) bo.write(b, 0, k);
+                raw = bo.toByteArray();
+            }
+            Bitmap bm = decodeCover(raw, 1000);
+            if (bm == null) return null;
+            int mx = Math.max(bm.getWidth(), bm.getHeight());
+            if (mx > 1000) { float f = 1000f / mx; bm = Bitmap.createScaledBitmap(bm, Math.round(bm.getWidth() * f), Math.round(bm.getHeight() * f), true); }
+            java.io.ByteArrayOutputStream jo = new java.io.ByteArrayOutputStream();
+            bm.compress(Bitmap.CompressFormat.JPEG, 90, jo);
+            return jo.toByteArray();
+        } catch (Exception e) { return null; }
+    }
+
+    private void saveTags(final Track t, final TagIo.Info info, final Id3.Tag tag) {
+        final boolean mp3 = info.mp3;
+        if (host == null) return;
+        host.requestWrite(t.uri, () -> pool.execute(() -> {
+            final String err = TagIo.save(ctx, t, info.kind, tag);
+            h.post(() -> {
+                if (err != null) { toast(err); return; }
+                int yr = 0;
+                try { yr = Integer.parseInt(tag.year.trim()); } catch (Exception ignored) {}
+                final int fy = yr;
+                String artist = tag.artist.trim().isEmpty() ? "فنان غير معروف" : tag.artist.trim();
+                for (int i = 0; i < PlayerService.queue.size(); i++) {
+                    Track q = PlayerService.queue.get(i);
+                    if (q.id == t.id) {
+                        Track nq = new Track(q.id, tag.title.trim(), artist, q.album, q.duration, q.uri, q.albumId);
+                        nq.year = fy;
+                        PlayerService.queue.set(i, nq);
+                    }
+                }
+                if (mp3 && tag.coverChanged) {
+                    Bitmap nb = tag.cover == null ? null : decodeCover(tag.cover, 768);
+                    thumbs.put(t.id, nb == null ? NONE : nb);
+                    if (nb != null) { playerArt = nb; }
+                    else playerArt = null;
+                    applyPlayerBg();
+                }
+                lastTrackId = Long.MIN_VALUE;
+                lyricsCache.remove(t.id);
+                PlayerService.refreshMeta();
+                PlayerService.notifyAllListeners();
+                if (host != null) host.reload();
+                refresh();
+                toast("تم حفظ التعديلات");
+            });
+        }), () -> toast("لم تُمنح صلاحية تعديل الملف"));
+    }
+
+    // ---------- popup menu ----------
+    private void showMenu(String[] labels, Runnable[] acts, boolean[] danger) { showMenu(labels, acts, danger, -1); }
+
+    private void showMenu(String[] labels, Runnable[] acts, boolean[] danger, int defIcon) {
+        final android.widget.PopupWindow[] ref = new android.widget.PopupWindow[1];
+        showPopup(menuBox(labels, acts, danger, ref, defIcon), Ui.dp(240), Ui.dp(16) + Ui.dp(48) * labels.length, ref);
+    }
+
+    private void showPopup(LinearLayout box, int w, int hh, android.widget.PopupWindow[] ref) {
+        final android.widget.PopupWindow pw = new android.widget.PopupWindow(box, w, -2, true);
+        ref[0] = pw;
+        pw.setBackgroundDrawable(round(Ui.dark ? Ui.card : Ui.surface, 18));
+        pw.setElevation(Ui.dp(8));
+        pw.setAnimationStyle(R.style.DialogAnim);
+        int sw = ctx.getResources().getDisplayMetrics().widthPixels, sh = ctx.getResources().getDisplayMetrics().heightPixels;
+        int x = Math.max(Ui.dp(12), Math.min((int) lastX - w / 2, sw - w - Ui.dp(12)));
+        int y = (int) lastY + Ui.dp(8);
+        if (y + hh > sh - Ui.dp(24)) y = Math.max(Ui.dp(24), (int) lastY - hh - Ui.dp(8));
+        pw.showAtLocation(this, Gravity.TOP | Gravity.LEFT, x, y);
+    }
+
+    private static int menuIcon(String l) {
+        switch (l) {
+            case "تحديد": return Ui.SELECT;
+            case "إضافة إلى المفضلة": return Ui.HEART;
+            case "إزالة من المفضلة": return Ui.HEART_FILL;
+            case "إضافة إلى قائمة التشغيل الحالية": return Ui.QUEUE;
+            case "إضافة إلى قائمة تشغيل…": return Ui.PLAYLIST_ADD;
+            case "إظهار في المجلد": return Ui.FOLDER;
+            case "حذف الملف": case "حذف القائمة": return Ui.TRASH;
+            case "إزالة من القائمة الحالية": case "إزالة من هذه القائمة": case "حذف من قائمة التشغيل الحالية": return Ui.MINUS;
+            case "تعديل بيانات الملف": case "إعادة تسمية": return Ui.PENCIL;
+            case "معلومات الملف": return Ui.INFO;
+            case "مسح الأغاني التالية": return Ui.CLEAR_LIST;
+        }
+        return l.startsWith("سرعة التشغيل") ? Ui.SPEED : -1;
+    }
+
+    /** One menu row: thin icon on the right (RTL), then the label. */
+    private LinearLayout menuRow(int icon, String label, int color) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setLayoutDirection(LAYOUT_DIRECTION_RTL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(20), 0, Ui.dp(20), 0);
+        row.setBackground(pressBg());
+        if (icon >= 0) {
+            IconView iv = new IconView(ctx, icon, color);
+            iv.pad = 0;
+            iv.setClickable(false);
+            LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22));
+            ip.setMarginEnd(Ui.dp(14));
+            row.addView(iv, ip);
+        }
+        TextView t = tv(15.5f, color, false);
+        t.setText(label);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+        return row;
+    }
+
+    private LinearLayout menuBox(String[] labels, Runnable[] acts, boolean[] danger, final android.widget.PopupWindow[] ref) { return menuBox(labels, acts, danger, ref, -1); }
+
+    private LinearLayout menuBox(String[] labels, Runnable[] acts, boolean[] danger, final android.widget.PopupWindow[] ref, int defIcon) {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setLayoutDirection(LAYOUT_DIRECTION_RTL);
+        box.setPadding(0, Ui.dp(8), 0, Ui.dp(8));
+        box.setBackground(round(Ui.dark ? Ui.card : Ui.surface, 18));
+        for (int i = 0; i < labels.length; i++) {
+            final int k = i;
+            int ic = menuIcon(labels[i]);
+            LinearLayout row = menuRow(ic >= 0 ? ic : defIcon, labels[i], danger != null && danger[i] ? 0xFFE5484D : Ui.text);
+            row.setOnClickListener(v -> { if (ref != null && ref[0] != null) ref[0].dismiss(); acts[k].run(); });
+            box.addView(row, new LinearLayout.LayoutParams(-1, Ui.dp(48)));
+        }
+        return box;
+    }
+
+    private void showTrackMenu(final Track t) {
+        ArrayList<String> l = new ArrayList<>();
+        ArrayList<Runnable> a = new ArrayList<>();
+        l.add("تحديد"); a.add(() -> enterSelect(t));
+        boolean fav = Store.isFav(t.id);
+        l.add(fav ? "إزالة من المفضلة" : "إضافة إلى المفضلة");
+        a.add(() -> { Store.toggleFav(t.id); toast(fav ? "أزيلت من المفضلة" : "أضيفت إلى المفضلة"); applyFilter(); refresh(); });
+        l.add("إضافة إلى قائمة التشغيل الحالية"); a.add(() -> addToQueue(new ArrayList<>(java.util.Collections.singletonList(t))));
+        l.add("إضافة إلى قائمة تشغيل…"); a.add(() -> showAddToPlaylist(new ArrayList<>(java.util.Collections.singletonList(t.id)), false));
+        if (mode == 4) {
+            l.add("إزالة من القائمة الحالية");
+            a.add(() -> { if (!PlayerService.removeFromQueue(java.util.Collections.singletonList(t))) toast("لا يمكن إزالة الأغنية التي تُشغَّل الآن"); applyFilter(); });
+        }
+        if (mode == 3 && curPl != null) {
+            l.add("إزالة من هذه القائمة");
+            a.add(() -> { Store.removeFrom(curPl, java.util.Collections.singletonList(t.id)); applyFilter(); });
+        }
+        l.add("إظهار في المجلد"); a.add(() -> showInFolder(t));
+        l.add("حذف الملف"); a.add(() -> confirmDeleteFile(t));
+        boolean[] danger = new boolean[l.size()];
+        danger[danger.length - 1] = true;
+        showMenu(l.toArray(new String[0]), a.toArray(new Runnable[0]), danger);
+    }
+
+    /** Opens the file manager at the folder that holds the song. Best effort: falls back to showing the folder path. */
+    private void showInFolder(Track t) {
+        String rel = null, vol = null;
+        try (android.database.Cursor q = ctx.getContentResolver().query(t.uri,
+                new String[]{android.provider.MediaStore.Audio.Media.RELATIVE_PATH, android.provider.MediaStore.Audio.Media.VOLUME_NAME}, null, null, null)) {
+            if (q != null && q.moveToFirst()) { rel = q.getString(0); vol = q.getString(1); }
+        } catch (Exception ignored) {}
+        if (rel == null || rel.isEmpty()) { toast("تعذر تحديد مجلد الملف"); return; }
+        String dir = rel.endsWith("/") ? rel.substring(0, rel.length() - 1) : rel;
+        if ("external_primary".equals(vol)) {
+            try {
+                android.net.Uri u = android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:" + dir);
+                android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(u, android.provider.DocumentsContract.Document.MIME_TYPE_DIR);
+                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                ctx.startActivity(i);
+                return;
+            } catch (Exception ignored) {}
+        }
+        toast("المجلد: " + dir);
+    }
+
+    private void confirmDeleteFile(final Track t) {
+        LinearLayout box = dialogBox("حذف الملف؟");
+        TextView m = tv(15, Ui.text2, false);
+        m.setSingleLine(false);
+        m.setText("سيُحذف الملف «" + t.title + "» من هاتفك. لا يمكن التراجع عن ذلك.");
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
+        mp.topMargin = Ui.dp(8);
+        box.addView(m, mp);
+        LinearLayout btns = new LinearLayout(ctx);
+        TextView del = button("حذف", true);
+        del.setBackground(round(0xFFE5484D, 24));
+        del.setOnClickListener(v -> { dlg.dismiss(); deleteFile(t); });
+        TextView no = button("إلغاء", false);
+        no.setOnClickListener(v -> dlg.dismiss());
+        btns.addView(del, new LinearLayout.LayoutParams(0, Ui.dp(48), 1f));
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, Ui.dp(48), 1f);
+        np.setMarginStart(Ui.dp(10));
+        btns.addView(no, np);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
+        bp.topMargin = Ui.dp(18);
+        box.addView(btns, bp);
+        dialog(box);
+    }
+
+    /** Deletes through the system request (Android asks again). Lists and favorites are cleaned only after it succeeds. */
+    private void deleteFile(final Track t) {
+        if (host == null) return;
+        host.requestDelete(t.uri, () -> {
+            if (PlayerService.current() == t || (PlayerService.current() != null && PlayerService.current().id == t.id && PlayerService.current().uri.equals(t.uri))) PlayerService.removeCurrent();
+            else PlayerService.removeFromQueue(java.util.Collections.singletonList(t));
+            Store.favs.remove(t.id);
+            for (Store.Playlist p : Store.lists) p.ids.remove(Long.valueOf(t.id));
+            Store.save();
+            Stats.forget(t.id);
+            ArtLoader.fresh.remove(t.id);
+            toast("تم حذف الملف");
+            host.reload();
+        }, () -> toast("لم يُحذف الملف"));
+    }
+
+    private void showQueueMenu(View anchor) {
+        int[] loc = new int[2]; anchor.getLocationOnScreen(loc);
+        lastX = loc[0] + anchor.getWidth() / 2f; lastY = loc[1] + anchor.getHeight() * 0.6f;
+        showMenu(new String[]{"مسح الأغاني التالية"}, new Runnable[]{() -> {
+            PlayerService.clearUpcoming();
+            applyFilter();
+            toast("مُسحت الأغاني التالية");
+        }}, new boolean[]{true});
+    }
+
+    private List<Track> tracksOf(java.util.Collection<Long> ids) {
+        ArrayList<Track> r = new ArrayList<>();
+        java.util.HashMap<Long, Track> m = new java.util.HashMap<>();
+        for (Track t : raw) m.put(t.id, t);
+        for (long id : ids) { Track t = m.get(id); if (t != null) r.add(t); }
+        return r;
+    }
+
+    private void addToQueue(List<Track> ts) {
+        int n = PlayerService.addToQueue(ctx, ts);
+        toast(n == 0 ? "موجودة في القائمة الحالية من قبل" : "أضيفت إلى قائمة التشغيل الحالية");
+        if (mode == 4) applyFilter();
+        refresh();
+    }
+
+    private void showPlaylistMenu(View anchor, final Store.Playlist pl) {
+        if (pl == null) return;
+        if (anchor == moreBtn) { int[] loc = new int[2]; anchor.getLocationOnScreen(loc); lastX = loc[0] + anchor.getWidth() / 2f; lastY = loc[1] + anchor.getHeight() * 0.6f; }
+        showMenu(new String[]{"إعادة تسمية", "حذف القائمة"}, new Runnable[]{
+                () -> askName("إعادة تسمية القائمة", pl.name, "حفظ", name -> { pl.name = name; Store.save(); if (mode == 3) titleTv.setText(name); plAdapter.notifyDataSetChanged(); }),
+                () -> confirmDelete(pl)}, new boolean[]{false, true});
+    }
+
+    private void confirmDelete(final Store.Playlist pl) {
+        LinearLayout box = dialogBox("حذف القائمة؟");
+        TextView m = tv(15, Ui.text2, false);
+        m.setSingleLine(false);
+        m.setText("ستُحذف قائمة «" + pl.name + "» فقط. تبقى الأغاني في هاتفك.");
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
+        mp.topMargin = Ui.dp(8);
+        box.addView(m, mp);
+        LinearLayout btns = new LinearLayout(ctx);
+        TextView del = button("حذف", true);
+        del.setBackground(round(0xFFE5484D, 24));
+        del.setOnClickListener(v -> { dlg.dismiss(); Store.delete(pl); setMode(2, null); });
+        TextView no = button("إلغاء", false);
+        no.setOnClickListener(v -> dlg.dismiss());
+        btns.addView(del, new LinearLayout.LayoutParams(0, Ui.dp(48), 1f));
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, Ui.dp(48), 1f);
+        np.setMarginStart(Ui.dp(10));
+        btns.addView(no, np);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
+        bp.topMargin = Ui.dp(18);
+        box.addView(btns, bp);
+        dialog(box);
+    }
+
+    private interface Str { void ok(String s); }
+
+    private void askName(String title, String initial, String okLabel, final Str cb) {
+        LinearLayout box = dialogBox(title);
+        final EditText et = new EditText(ctx);
+        et.setSingleLine(true);
+        et.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});
+        et.setHint("اسم القائمة");
+        et.setHintTextColor(Ui.text2);
+        et.setTextColor(Ui.text);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        et.setTextAlignment(TEXT_ALIGNMENT_VIEW_START);
+        et.setBackground(round(Ui.card, 16));
+        et.setPadding(Ui.dp(16), 0, Ui.dp(16), 0);
+        et.setText(initial);
+        et.setSelection(initial.length());
+        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(-1, Ui.dp(52));
+        ep.topMargin = Ui.dp(16);
+        box.addView(et, ep);
+        TextView ok = button(okLabel, true);
+        ok.setOnClickListener(v -> {
+            String n = et.getText().toString().trim();
+            if (n.isEmpty()) { toast("اكتب اسماً للقائمة"); return; }
+            dlg.dismiss();
+            cb.ok(n);
+        });
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, Ui.dp(48));
+        bp.topMargin = Ui.dp(16);
+        box.addView(ok, bp);
+        dialog(box);
+        focusAndShowKeyboard(et);
+    }
+
+    private void focusAndShowKeyboard(final EditText et) {
+        et.requestFocus();
+        h.postDelayed(() -> ((InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(et, InputMethodManager.SHOW_IMPLICIT), 200);
+    }
+
+    private void showAddToPlaylist(final List<Long> ids, final boolean fromSelection) { dialog(buildAddBox(ids, fromSelection)); }
+
+    private LinearLayout buildAddBox(final List<Long> ids, final boolean fromSelection) {
+        LinearLayout box = dialogBox("إضافة إلى قائمة تشغيل");
+        LinearLayout items = new LinearLayout(ctx);
+        items.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout nr = new LinearLayout(ctx);
+        nr.setGravity(Gravity.CENTER_VERTICAL);
+        nr.setBackground(pressBg());
+        IconView plus = new IconView(ctx, Ui.PLUS, Ui.ACCENT);
+        plus.setClickable(false);
+        nr.addView(plus, new LinearLayout.LayoutParams(Ui.dp(32), Ui.dp(32)));
+        TextView nt = tv(16.5f, Ui.ACCENT, true);
+        nt.setText("قائمة جديدة");
+        LinearLayout.LayoutParams ntp = new LinearLayout.LayoutParams(0, -2, 1f);
+        ntp.setMarginStart(Ui.dp(10));
+        nr.addView(nt, ntp);
+        nr.setOnClickListener(v -> {
+            dlg.dismiss();
+            askName("قائمة تشغيل جديدة", "", "إنشاء وإضافة", name -> {
+                Store.Playlist p = Store.create(name);
+                Store.addTo(p, ids);
+                toast("أضيفت إلى «" + name + "»");
+                if (fromSelection) exitSelect();
+                plAdapter.notifyDataSetChanged();
+            });
+        });
+        items.addView(nr, new LinearLayout.LayoutParams(-1, Ui.dp(52)));
+        for (final Store.Playlist p : Store.lists) {
+            LinearLayout r = new LinearLayout(ctx);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setBackground(pressBg());
+            r.setPadding(Ui.dp(4), 0, Ui.dp(4), 0);
+            TextView n = tv(16.5f, Ui.text, false);
+            n.setText(p.name);
+            r.addView(n, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView c = tv(13, Ui.text2, false);
+            c.setText(String.valueOf(p.ids.size()));
+            r.addView(c, new LinearLayout.LayoutParams(-2, -2));
+            r.setOnClickListener(v -> {
+                dlg.dismiss();
+                int n2 = Store.addTo(p, ids);
+                toast(n2 == 0 ? "موجودة في «" + p.name + "» من قبل" : "أضيفت إلى «" + p.name + "»");
+                if (fromSelection) exitSelect();
+                plAdapter.notifyDataSetChanged();
+                applyFilter();
+            });
+            items.addView(r, new LinearLayout.LayoutParams(-1, Ui.dp(52)));
+        }
+        android.widget.ScrollView sc = new android.widget.ScrollView(ctx);
+        sc.setVerticalScrollBarEnabled(false);
+        sc.addView(items);
+        int hgt = Math.min(Ui.dp(52) * (Store.lists.size() + 1), Ui.dp(312));
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, hgt);
+        sp.topMargin = Ui.dp(8);
+        box.addView(sc, sp);
+        return box;
+    }
+
+    // playlist index adapter
+    static final class Album {
+        String key, name, artist;
+        ArrayList<Track> tracks = new ArrayList<>();
+    }
+
+    private static String artistKey(Track t) { return t.artist.trim().toLowerCase(java.util.Locale.ROOT); }
+
+    private static String albumKey(Track t) { return t.album.isEmpty() ? "" : t.album.toLowerCase(java.util.Locale.ROOT); }
+
+    private void buildAlbums() {
+        java.util.LinkedHashMap<String, Album> m = new java.util.LinkedHashMap<>();
+        for (Track t : all) {
+            String k = albumKey(t);
+            Album a = m.get(k);
+            if (a == null) { a = new Album(); a.key = k; a.name = k.isEmpty() ? "ألبوم غير معروف" : t.album; a.artist = t.artist; m.put(k, a); }
+            else if (!a.artist.equals(t.artist)) a.artist = "فنانون مختلفون";
+            a.tracks.add(t);
+        }
+        albums.clear();
+        albums.addAll(m.values());
+        final java.text.Collator col = java.text.Collator.getInstance(java.util.Locale.ROOT);
+        col.setStrength(java.text.Collator.SECONDARY);
+        java.util.Collections.sort(albums, (x, y) -> {
+            if (x.key.isEmpty() != y.key.isEmpty()) return x.key.isEmpty() ? 1 : -1;
+            return col.compare(x.name, y.name);
+        });
+        java.util.LinkedHashMap<String, Album> am = new java.util.LinkedHashMap<>();
+        for (Track t : all) {
+            String k = artistKey(t);
+            Album a = am.get(k);
+            if (a == null) { a = new Album(); a.key = k; a.name = t.artist; a.artist = ""; am.put(k, a); }
+            a.tracks.add(t);
+        }
+        artists.clear();
+        artists.addAll(am.values());
+        final String unk = "فنان غير معروف";
+        java.util.Collections.sort(artists, (x, y) -> {
+            boolean ux = x.name.equals(unk), uy = y.name.equals(unk);
+            if (ux != uy) return ux ? 1 : -1;
+            return col.compare(x.name, y.name);
+        });
+        if (curAlbum != null) {
+            Album f = null;
+            for (Album a : (mode == 8 ? artists : albums)) if (a.key.equals(curAlbum.key)) f = a;
+            curAlbum = f;
+        }
+        if (albumAdapter != null) albumAdapter.notifyDataSetChanged();
+    }
+
+    private final class AlbumAdapter extends BaseAdapter {
+        private List<Album> src() { return mode == 7 ? artists : albums; }
+        @Override public int getCount() { return src().size(); }
+        @Override public Object getItem(int i) { return src().get(i); }
+        @Override public long getItemId(int i) { return i; }
+        @Override public View getView(int i, View cv, ViewGroup parent) {
+            LinearLayout r = new LinearLayout(ctx);
+            r.setLayoutDirection(LAYOUT_DIRECTION_RTL);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(Ui.dp(20), Ui.dp(8), Ui.dp(16), Ui.dp(8));
+            r.setBackground(pressBg());
+            Album al = src().get(i);
+            ArtView a = new ArtView(ctx);
+            a.radiusDp = 14;
+            Track t0 = al.tracks.get(0);
+            a.set(null, t0.albumId);
+            loadThumb(t0, a);
+            r.addView(a, new LinearLayout.LayoutParams(Ui.dp(54), Ui.dp(54)));
+            LinearLayout col = new LinearLayout(ctx);
+            col.setOrientation(LinearLayout.VERTICAL);
+            TextView n = tv(16.5f, Ui.text, true);
+            n.setText(al.name);
+            n.setSingleLine(true);
+            n.setEllipsize(TextUtils.TruncateAt.END);
+            TextView c = tv(13, Ui.text2, false);
+            c.setText(mode == 7 ? countText(al.tracks.size()) : al.artist + " • " + countText(al.tracks.size()));
+            c.setSingleLine(true);
+            c.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
+            cp.topMargin = Ui.dp(4);
+            col.addView(n);
+            col.addView(c, cp);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+            lp.setMarginStart(Ui.dp(14));
+            r.addView(col, lp);
+            return r;
+        }
+    }
+
+    private final class PlAdapter extends BaseAdapter {
+        @Override public int getCount() { return Store.lists.size(); }
+        @Override public Object getItem(int i) { return Store.lists.get(i); }
+        @Override public long getItemId(int i) { return Store.lists.get(i).id; }
+        @Override public View getView(int i, View cv, ViewGroup parent) {
+            LinearLayout r = new LinearLayout(ctx);
+            r.setLayoutDirection(LAYOUT_DIRECTION_RTL);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(Ui.dp(20), Ui.dp(8), Ui.dp(16), Ui.dp(8));
+            r.setBackground(pressBg());
+            Store.Playlist p = Store.lists.get(i);
+            ArtView a = new ArtView(ctx);
+            a.radiusDp = 14;
+            a.set(null, p.id);
+            r.addView(a, new LinearLayout.LayoutParams(Ui.dp(54), Ui.dp(54)));
+            LinearLayout col = new LinearLayout(ctx);
+            col.setOrientation(LinearLayout.VERTICAL);
+            TextView n = tv(16.5f, Ui.text, true);
+            n.setText(p.name);
+            TextView c = tv(13, Ui.text2, false);
+            int cnt = 0;
+            java.util.HashSet<Long> have = new java.util.HashSet<>();
+            for (Track t : raw) have.add(t.id);
+            for (long id : p.ids) if (have.contains(id)) cnt++;
+            c.setText(countText(cnt));
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
+            cp.topMargin = Ui.dp(4);
+            col.addView(n);
+            col.addView(c, cp);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+            lp.setMarginStart(Ui.dp(14));
+            r.addView(col, lp);
+            return r;
+        }
+    }
+
+    private List<Track> sorted(List<Track> src) {
+        final int key = Prefs.sortKey(ctx);
+        final boolean asc = Prefs.sortAsc(ctx);
+        final java.text.Collator col = java.text.Collator.getInstance(java.util.Locale.ROOT);
+        col.setStrength(java.text.Collator.SECONDARY);
+        ArrayList<Track> out = new ArrayList<>(src);
+        java.util.Collections.sort(out, (a, b) -> {
+            int r;
+            if (key == 3) {
+                if (a.year == 0 && b.year != 0) return 1;
+                if (b.year == 0 && a.year != 0) return -1;
+                r = Integer.compare(a.year, b.year);
+            } else {
+                String x = key == 0 ? a.title : key == 1 ? a.artist : a.album;
+                String y = key == 0 ? b.title : key == 1 ? b.artist : b.album;
+                if (x.isEmpty() && !y.isEmpty()) return 1;
+                if (y.isEmpty() && !x.isEmpty()) return -1;
+                r = col.compare(x, y);
+            }
+            if (!asc) r = -r;
+            return r != 0 ? r : col.compare(a.title, b.title);
+        });
+        return out;
+    }
+
+    void setTracks(List<Track> t) {
+        raw = t;
+        t = sorted(t);
+        all = t;
+        buildAlbums();
+        if ((mode == 6 || mode == 8) && curAlbum == null) mode = mode - 1;
+        countTv.setText(countText(t.size()));
+        if (t.isEmpty()) showEmpty("لا توجد ملفات صوتية على هاتفك.\nأضف ملفات موسيقية ثم افتح التطبيق من جديد.", null, null);
+        else emptyBox.setVisibility(GONE);
+        applyFilter();
+        refresh();
+    }
+
+    void showPermissionNeeded(boolean canAsk) {
+        countTv.setText("");
+        showEmpty("يحتاج التطبيق إلى إذن الوصول إلى الملفات الصوتية ليعرض موسيقاك. لا يتصل التطبيق بالإنترنت.",
+                canAsk ? "السماح بالوصول" : "فتح إعدادات التطبيق",
+                v -> { if (host != null) { if (canAsk) host.askPermission(); else host.openSettings(); } });
+    }
+
+    private void showEmpty(String msg, String btn, OnClickListener l) {
+        emptyTv.setText(msg);
+        if (btn == null) emptyBtn.setVisibility(GONE);
+        else { emptyBtn.setVisibility(VISIBLE); emptyBtn.setText(btn); emptyBtn.setOnClickListener(l); }
+        emptyBox.setVisibility(VISIBLE);
+    }
+
+    private static String countText(int n) {
+        if (n == 0) return "لا توجد أغانٍ";
+        if (n == 1) return "أغنية واحدة";
+        if (n == 2) return "أغنيتان";
+        if (n <= 10) return n + " أغانٍ";
+        return n + " أغنية";
+    }
+
+    // ---------- dialogs ----------
+    private android.app.Dialog dialog(View content) {
+        if (dlg != null && dlg.isShowing()) dlg.dismiss();
+        android.app.Dialog d = new android.app.Dialog(ctx);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        FrameLayout wrap = new FrameLayout(ctx);
+        wrap.setLayoutDirection(LAYOUT_DIRECTION_RTL);
+        content.setBackground(round(Ui.surface, 26));
+        int sw = ctx.getResources().getDisplayMetrics().widthPixels;
+        int w = Math.min(sw - Ui.dp(40), Ui.dp(360));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, -2);
+        lp.gravity = Gravity.CENTER;
+        wrap.addView(content, lp);
+        d.setContentView(wrap);
+        android.view.Window win = d.getWindow();
+        win.setBackgroundDrawable(new ColorDrawable(0));
+        win.setLayout(-1, -2);
+        win.setDimAmount(0.45f);
+        win.setWindowAnimations(R.style.DialogAnim);
+        win.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        dlg = d;
+        d.show();
+        return d;
+    }
+
+    private LinearLayout dialogBox(String title) {
+        LinearLayout b = new LinearLayout(ctx);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setPadding(Ui.dp(22), Ui.dp(22), Ui.dp(22), Ui.dp(18));
+        TextView t = tv(19, Ui.text, true);
+        t.setText(title);
+        b.addView(t, new LinearLayout.LayoutParams(-1, -2));
+        return b;
+    }
+
+    private TextView button(String label, boolean filled) {
+        TextView b = tv(15, filled ? 0xFFFFFFFF : Ui.ACCENT, true);
+        b.setText(label);
+        b.setGravity(Gravity.CENTER);
+        b.setTextAlignment(TEXT_ALIGNMENT_CENTER);
+        b.setBackground(filled ? round(Ui.ACCENT, 24) : round(Ui.dark ? 0x26FC4058 : 0x1AFC4058, 24));
+        return b;
+    }
+
+    private void showSortDialog() {
+        int[] loc = new int[2]; sortBtn.getLocationOnScreen(loc);
+        lastX = loc[0] + sortBtn.getWidth() / 2f; lastY = loc[1] + sortBtn.getHeight() * 0.8f;
+        final android.widget.PopupWindow[] ref = new android.widget.PopupWindow[1];
+        showPopup(buildSortBox(ref), Ui.dp(250), Ui.dp(16) + Ui.dp(48) * 4 + Ui.dp(52), ref);
+    }
+
+    private LinearLayout buildSortBox(final android.widget.PopupWindow[] ref) {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setLayoutDirection(LAYOUT_DIRECTION_RTL);
+        box.setPadding(0, Ui.dp(8), 0, Ui.dp(8));
+        box.setBackground(round(Ui.dark ? Ui.card : Ui.surface, 18));
+        String[] names = {"العنوان", "الفنان", "الألبوم", "السنة"};
+        int cur = Prefs.sortKey(ctx);
+        boolean asc = Prefs.sortAsc(ctx);
+        for (int i = 0; i < names.length; i++) {
+            final int k = i;
+            int sc = k == cur ? Ui.ACCENT : Ui.text;
+            LinearLayout row = menuRow(new int[]{Ui.TITLE, Ui.PERSON, Ui.DISC, Ui.CALENDAR}[k], names[i], sc);
+            TextView n = (TextView) row.getChildAt(1);
+            if (k == cur) n.setTypeface(Typeface.DEFAULT_BOLD);
+            if (k == cur) {
+                TextView d = tv(13, Ui.ACCENT, false);
+                d.setText(asc ? (k == 3 ? "الأقدم أولاً" : "تصاعدي") : (k == 3 ? "الأحدث أولاً" : "تنازلي"));
+                row.addView(d, new LinearLayout.LayoutParams(-2, -2));
+            }
+            row.setOnClickListener(v -> {
+                android.content.SharedPreferences.Editor e = Prefs.sp(ctx).edit();
+                if (k == Prefs.sortKey(ctx)) e.putBoolean("sortAsc", !Prefs.sortAsc(ctx));
+                else { e.putInt("sortKey", k); e.putBoolean("sortAsc", k != 3); }
+                e.apply();
+                if (ref != null && ref[0] != null) ref[0].dismiss();
+                resort();
+            });
+            box.addView(row, new LinearLayout.LayoutParams(-1, Ui.dp(48)));
+        }
+        TextView hint = tv(12, Ui.text2, false);
+        hint.setText("اضغط على الخيار المحدد مرة أخرى لعكس الترتيب.");
+        hint.setSingleLine(false);
+        hint.setPadding(Ui.dp(20), Ui.dp(4), Ui.dp(20), Ui.dp(6));
+        box.addView(hint, new LinearLayout.LayoutParams(-1, -2));
+        return box;
+    }
+
+    private void resort() {
+        all = sorted(raw);
+        buildAlbums();
+        applyFilter();
+    }
+
+    private void showTimerDialog() { dialog(buildTimerBox()); }
+
+    private LinearLayout buildTimerBox() {
+        final PlayerService s = PlayerService.inst;
+        LinearLayout box = dialogBox("مؤقت النوم");
+        long rem = PlayerService.sleepRemaining();
+        TextView info = tv(14, rem > 0 ? Ui.ACCENT : Ui.text2, false);
+        info.setSingleLine(false);
+        info.setText(rem > 0 ? "سيتوقف التشغيل بعد " + Ui.fmt(rem) : "اختر عدد الدقائق (من 1 إلى 60) بالتمرير، أو اختر أحد الأزرار.");
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-1, -2);
+        ip.topMargin = Ui.dp(8);
+        box.addView(info, ip);
+        final android.widget.NumberPicker np = new android.widget.NumberPicker(ctx);
+        np.setLayoutDirection(LAYOUT_DIRECTION_LTR);
+        np.setMinValue(1);
+        np.setMaxValue(60);
+        np.setValue(15);
+        np.setWrapSelectorWheel(false);
+        np.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
+        np.setFormatter(v -> String.valueOf(v));
+        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(-1, Ui.dp(150));
+        ep.topMargin = Ui.dp(8);
+        box.addView(np, ep);
+        LinearLayout chips = new LinearLayout(ctx);
+        final int[] q = {15, 30, 45, 60};
+        final TextView[] cs = new TextView[q.length];
+        final Runnable mark = () -> {
+            for (int i = 0; i < q.length; i++) {
+                boolean on = np.getValue() == q[i];
+                cs[i].setBackground(on ? round(Ui.ACCENT, 18) : round(Ui.card, 18));
+                cs[i].setTextColor(on ? 0xFFFFFFFF : Ui.text);
+            }
+        };
+        np.setOnValueChangedListener((p, o, n) -> mark.run());
+        for (int i = 0; i < q.length; i++) {
+            final int m = q[i];
+            TextView c = tv(15, Ui.text, false);
+            cs[i] = c;
+            c.setText(String.valueOf(m));
+            c.setGravity(Gravity.CENTER);
+            c.setTextAlignment(TEXT_ALIGNMENT_CENTER);
+            c.setBackground(round(Ui.card, 18));
+            c.setOnClickListener(v -> { np.setValue(m); mark.run(); });
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, Ui.dp(40), 1f);
+            if (i > 0) cp.setMarginStart(Ui.dp(8));
+            chips.addView(c, cp);
+        }
+        mark.run();
+        LinearLayout.LayoutParams chp = new LinearLayout.LayoutParams(-1, -2);
+        chp.topMargin = Ui.dp(12);
+        box.addView(chips, chp);
+        LinearLayout btns = new LinearLayout(ctx);
+        TextView start = button("بدء المؤقت", true);
+        start.setOnClickListener(v -> {
+            np.clearFocus();
+            int m = np.getValue();
+            PlayerService sv = PlayerService.inst;
+            if (sv == null) { android.widget.Toast.makeText(ctx, "ابدأ تشغيل أغنية أولاً", android.widget.Toast.LENGTH_SHORT).show(); return; }
+            sv.setSleep(m);
+            dlg.dismiss();
+            android.widget.Toast.makeText(ctx, "سيتوقف التشغيل بعد " + m + " دقيقة", android.widget.Toast.LENGTH_SHORT).show();
+        });
+        btns.addView(start, new LinearLayout.LayoutParams(0, Ui.dp(48), 1f));
+        if (rem > 0) {
+            TextView cancel = button("إلغاء المؤقت", false);
+            cancel.setOnClickListener(v -> { if (s != null) s.cancelSleep(); dlg.dismiss(); });
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, Ui.dp(48), 1f);
+            cp.setMarginStart(Ui.dp(10));
+            btns.addView(cancel, cp);
+        }
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
+        bp.topMargin = Ui.dp(16);
+        box.addView(btns, bp);
+        return box;
+    }
+
+    /** Preview only: dialog content as a plain view. */
+    void previewSelect(long id) { for (Track t : shown) if (t.id == id) { enterSelect(t); return; } }
+
+    private FileInfo previewFileInfo() {
+        FileInfo f = new FileInfo();
+        f.album = "قرآن"; f.duration = "07:40"; f.track = "-"; f.disc = "1"; f.year = "2025"; f.genre = "-";
+        f.type = "m4a"; f.size = "7.52 ميغابايت"; f.channels = "2"; f.bitrate = "128 كيلوبت/ث"; f.modified = "2025/10/12 18:30"; f.inLib = "نعم";
+        f.path = "/storage/emulated/0/Music/آية الكرسي مكررة.m4a";
+        return f;
+    }
+
+    private TagIo.Info previewInfo(boolean mp3) {
+        TagIo.Info i = new TagIo.Info();
+        i.mp3 = mp3; i.title = "سورة القيامة"; i.artist = "إسماعيل علي نوري"; i.year = "2020";
+        i.lyrics = mp3 ? "اللهم اجعل القرآن ربيع قلوبنا\nونور صدورنا" : "";
+        return i;
+    }
+
+    View previewBox(int kind) {
+        LinearLayout b = kind == 1 ? buildTimerBox() : kind == 2 ? buildAddBox(new ArrayList<>(java.util.Collections.singletonList(1L)), false)
+                : kind == 5 ? menuBox(new String[]{"تعديل بيانات الملف", "معلومات الملف", "سرعة التشغيل", "حذف من قائمة التشغيل الحالية", "إضافة إلى قائمة تشغيل…", "إضافة إلى المفضلة"}, new Runnable[]{() -> {}, () -> {}, () -> {}, () -> {}, () -> {}, () -> {}}, null, null)
+                : kind == 9 ? previewEqBox()
+                : kind == 10 ? buildSpeedBox()
+                : kind == 8 ? buildInfoBox(PlayerService.current(), previewFileInfo(), null)
+                : kind == 6 || kind == 7 ? buildEditBox(PlayerService.current(), previewInfo(kind == 6))
+                : kind == 4 ? buildFoldersBox() : kind == 3 ? menuBox(new String[]{"تحديد", "إضافة إلى المفضلة", "إضافة إلى قائمة التشغيل الحالية", "إضافة إلى قائمة تشغيل…", "إظهار في المجلد", "حذف الملف"}, new Runnable[]{() -> {}, () -> {}, () -> {}, () -> {}, () -> {}, () -> {}}, new boolean[]{false, false, false, false, false, true}, null)
+                : buildSortBox(null);
+        b.setBackground(round(Ui.surface, 26));
+        b.setLayoutDirection(LAYOUT_DIRECTION_RTL);
+        FrameLayout f = new FrameLayout(ctx);
+        f.setBackgroundColor(Ui.dark ? 0xFF050507 : 0xFFB8B4B4);
+        f.setPadding(Ui.dp(20), Ui.dp(60), Ui.dp(20), Ui.dp(60));
+        f.setLayoutDirection(LAYOUT_DIRECTION_RTL);
+        f.addView(b, new FrameLayout.LayoutParams(-1, -2));
+        return f;
+    }
+
+    // ---------- settings ----------
+    private void buildSettings() {
+        settingsPage = new LinearLayout(ctx);
+        settingsPage.setOrientation(LinearLayout.VERTICAL);
+        settingsPage.setBackgroundColor(Ui.bg);
+        settingsPage.setClickable(true);
+        settingsPage.setVisibility(INVISIBLE);
+        settingsPage.setElevation(Ui.dp(24));
+        FrameLayout top = new FrameLayout(ctx);
+        IconView back = new IconView(ctx, Ui.BACK, Ui.text);
+        back.pad = 0.22f;
+        back.setContentDescription("رجوع");
+        back.setOnClickListener(v -> openSettings(false));
+        FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(Ui.dp(48), Ui.dp(48));
+        bl.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+        top.addView(back, bl);
+        TextView t = tv(19, Ui.text, true);
+        t.setText("الإعدادات");
+        FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(-2, -2);
+        tl.gravity = Gravity.CENTER;
+        top.addView(t, tl);
+        settingsPage.addView(top, new LinearLayout.LayoutParams(-1, Ui.dp(56)));
+        android.widget.ScrollView scr = new android.widget.ScrollView(ctx);
+        scr.setVerticalScrollBarEnabled(false);
+        LinearLayout sc = new LinearLayout(ctx);
+        sc.setOrientation(LinearLayout.VERTICAL);
+        scr.addView(sc, new FrameLayout.LayoutParams(-1, -2));
+        settingsPage.addView(scr, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        sc.addView(sectionTitle("المظهر"));
+        LinearLayout seg = new LinearLayout(ctx);
+        String[] names = {"تلقائي", "فاتح", "داكن"};
+        int cur = Prefs.theme(ctx);
+        for (int i = 0; i < 3; i++) {
+            final int k = i;
+            TextView c = tv(15, k == cur ? 0xFFFFFFFF : Ui.text, k == cur);
+            c.setText(names[i]);
+            c.setGravity(Gravity.CENTER);
+            c.setTextAlignment(TEXT_ALIGNMENT_CENTER);
+            c.setBackground(round(k == cur ? Ui.ACCENT : Ui.card, 22));
+            c.setOnClickListener(v -> {
+                if (Prefs.theme(ctx) == k) return;
+                Prefs.sp(ctx).edit().putInt("theme", k).apply();
+                if (host != null) host.recreateUi();
+            });
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, Ui.dp(44), 1f);
+            if (i > 0) cp.setMarginStart(Ui.dp(8));
+            seg.addView(c, cp);
+        }
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
+        sp.topMargin = Ui.dp(10);
+        sc.addView(seg, sp);
+        TextView th = tv(12.5f, Ui.text2, false);
+        th.setSingleLine(false);
+        th.setText("«تلقائي» يتبع مظهر النظام مباشرة.");
+        LinearLayout.LayoutParams thp = new LinearLayout.LayoutParams(-1, -2);
+        thp.topMargin = Ui.dp(8);
+        sc.addView(th, thp);
+
+        sc.addView(sectionTitle("الشاشة الافتراضية"));
+        TextView hl0 = tv(16, Ui.text, false);
+        hl0.setText("الشاشة التي يفتح عليها التطبيق");
+        LinearLayout.LayoutParams hl0p = new LinearLayout.LayoutParams(-1, -2);
+        hl0p.topMargin = Ui.dp(10);
+        sc.addView(hl0, hl0p);
+        LinearLayout hrow = chipRow(new String[]{"الكل", "الفنانون", "الألبومات", "قوائم التشغيل"}, Prefs.home(ctx), i -> Prefs.sp(ctx).edit().putInt("home", i).apply());
+        LinearLayout.LayoutParams hrp = new LinearLayout.LayoutParams(-1, -2);
+        hrp.topMargin = Ui.dp(10);
+        sc.addView(hrow, hrp);
+
+        sc.addView(sectionTitle("صفحة الأغنية"));
+        LinearLayout brow = new LinearLayout(ctx);
+        brow.setGravity(Gravity.CENTER_VERTICAL);
+        brow.setBackground(round(Ui.card, 18));
+        brow.setPadding(Ui.dp(16), Ui.dp(12), Ui.dp(16), Ui.dp(12));
+        LinearLayout bcol = new LinearLayout(ctx);
+        bcol.setOrientation(LinearLayout.VERTICAL);
+        TextView bt = tv(16, Ui.text, false);
+        bt.setText("إظهار الغلاف كخلفية ضبابية");
+        TextView bh = tv(12.5f, Ui.text2, false);
+        bh.setSingleLine(false);
+        bh.setText("يظهر غلاف الأغنية مضبباً بتأثير زجاجي خلف صفحة التشغيل.");
+        LinearLayout.LayoutParams bhp = new LinearLayout.LayoutParams(-1, -2);
+        bhp.topMargin = Ui.dp(4);
+        bcol.addView(bt);
+        bcol.addView(bh, bhp);
+        brow.addView(bcol, new LinearLayout.LayoutParams(0, -2, 1f));
+        android.widget.Switch bsw = new android.widget.Switch(ctx);
+        bsw.setChecked(Prefs.blurCover(ctx));
+        int[][] bst = {{android.R.attr.state_checked}, {}};
+        bsw.setThumbTintList(new android.content.res.ColorStateList(bst, new int[]{0xFFFFFFFF, Ui.dark ? 0xFFB0B0B8 : 0xFFFFFFFF}));
+        bsw.setTrackTintList(new android.content.res.ColorStateList(bst, new int[]{Ui.ACCENT, Ui.dark ? 0xFF4A4A52 : 0xFFC9C5C5}));
+        bsw.setOnCheckedChangeListener((v, on) -> { Prefs.sp(ctx).edit().putBoolean("blurCover", on).apply(); applyPlayerBg(); });
+        brow.addView(bsw, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams brp = new LinearLayout.LayoutParams(-1, -2);
+        brp.topMargin = Ui.dp(12);
+        sc.addView(brow, brp);
+
+        settingsContent = sc;
+        sc.addView(sectionTitle("التشغيل"));
+        LinearLayout.LayoutParams s1 = new LinearLayout.LayoutParams(-1, -2);
+        s1.topMargin = Ui.dp(12);
+        sc.addView(switchRow("تخطي الصمت", "يتجاوز المقاطع الصامتة التي تزيد على ثانية تقريباً. يحلّل التطبيق الملف في الخلفية أثناء التشغيل.", Prefs.skipSilence(ctx),
+                on -> { Prefs.sp(ctx).edit().putBoolean("skipSil", on).apply(); PlayerService.settingsChanged(); }), s1);
+        LinearLayout.LayoutParams s2 = new LinearLayout.LayoutParams(-1, -2);
+        s2.topMargin = Ui.dp(12);
+        sc.addView(switchRow("تذكّر موضع التشغيل", "للملفات التي تزيد مدتها على 10 دقائق: يكمل التشغيل من حيث توقفت.", Prefs.resume(ctx),
+                on -> Prefs.sp(ctx).edit().putBoolean("resume", on).apply()), s2);
+        LinearLayout.LayoutParams s3 = new LinearLayout.LayoutParams(-1, -2);
+        s3.topMargin = Ui.dp(12);
+        sc.addView(actionRow("المعادل الصوتي", "ضبط الترددات باستخدام معادل النظام.", this::showEqDialog), s3);
+
+        sc.addView(sectionTitle("المكتبة"));
+        TextView ml = tv(16, Ui.text, false);
+        ml.setText("إخفاء الملفات الأقصر من");
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, -2);
+        mlp.topMargin = Ui.dp(10);
+        sc.addView(ml, mlp);
+        final int[] mv = {0, 5, 15, 30, 60};
+        LinearLayout mr = new LinearLayout(ctx);
+        minChips = new TextView[mv.length];
+        for (int i2 = 0; i2 < mv.length; i2++) {
+            final int val = mv[i2];
+            TextView c = tv(13.5f, Ui.text, false);
+            c.setText(val == 0 ? "إيقاف" : val + " ث");
+            c.setGravity(Gravity.CENTER);
+            c.setTextAlignment(TEXT_ALIGNMENT_CENTER);
+            c.setOnClickListener(v -> { if (Prefs.minLen(ctx) == val) return; Prefs.sp(ctx).edit().putInt("minLen", val).apply(); styleMin(mv); if (host != null) host.reload(); });
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, Ui.dp(40), 1f);
+            if (i2 > 0) cp.setMarginStart(Ui.dp(6));
+            mr.addView(c, cp);
+            minChips[i2] = c;
+        }
+        LinearLayout.LayoutParams mrp = new LinearLayout.LayoutParams(-1, -2);
+        mrp.topMargin = Ui.dp(10);
+        sc.addView(mr, mrp);
+        styleMin(mv);
+        TextView mh = tv(12.5f, Ui.text2, false);
+        mh.setSingleLine(false);
+        mh.setText("لا تظهر في الموسيقى الملفات التي مدتها أقل من القيمة المختارة.");
+        LinearLayout.LayoutParams mhp = new LinearLayout.LayoutParams(-1, -2);
+        mhp.topMargin = Ui.dp(8);
+        sc.addView(mh, mhp);
+
+        LinearLayout row = new LinearLayout(ctx);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(round(Ui.card, 18));
+        row.setPadding(Ui.dp(16), Ui.dp(12), Ui.dp(16), Ui.dp(12));
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView a = tv(16, Ui.text, false);
+        a.setText("تضمين التسجيلات والرسائل الصوتية");
+        TextView b = tv(12.5f, Ui.text2, false);
+        b.setSingleLine(false);
+        b.setText("يُظهر ملفات مجلدات Voice Notes وRecordings والمكالمات وكل ملف صوتي غير مصنّف كموسيقى. تبقى المدة الدنيا أعلاه مطبقة.");
+        LinearLayout.LayoutParams bp2 = new LinearLayout.LayoutParams(-1, -2);
+        bp2.topMargin = Ui.dp(4);
+        col.addView(a);
+        col.addView(b, bp2);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        android.widget.Switch sw = new android.widget.Switch(ctx);
+        sw.setChecked(Prefs.showAll(ctx));
+        int[][] st = {{android.R.attr.state_checked}, {}};
+        sw.setThumbTintList(new android.content.res.ColorStateList(st, new int[]{0xFFFFFFFF, Ui.dark ? 0xFFB0B0B8 : 0xFFFFFFFF}));
+        sw.setTrackTintList(new android.content.res.ColorStateList(st, new int[]{Ui.ACCENT, Ui.dark ? 0xFF4A4A52 : 0xFFC9C5C5}));
+        sw.setOnCheckedChangeListener((v, on) -> { Prefs.sp(ctx).edit().putBoolean("showAll", on).apply(); if (host != null) host.reload(); });
+        row.addView(sw, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+        rp.topMargin = Ui.dp(14);
+        sc.addView(row, rp);
+
+        LinearLayout xr = new LinearLayout(ctx);
+        xr.setGravity(Gravity.CENTER_VERTICAL);
+        xr.setBackground(round(Ui.card, 18));
+        xr.setPadding(Ui.dp(16), Ui.dp(12), Ui.dp(16), Ui.dp(12));
+        LinearLayout xc = new LinearLayout(ctx);
+        xc.setOrientation(LinearLayout.VERTICAL);
+        TextView xt = tv(16, Ui.text, false);
+        xt.setText("المجلدات المستبعدة");
+        excSub = tv(12.5f, Ui.text2, false);
+        excSub.setSingleLine(false);
+        xc.addView(xt);
+        LinearLayout.LayoutParams xsp = new LinearLayout.LayoutParams(-1, -2);
+        xsp.topMargin = Ui.dp(4);
+        xc.addView(excSub, xsp);
+        xr.addView(xc, new LinearLayout.LayoutParams(0, -2, 1f));
+        xr.setOnClickListener(v -> showFoldersDialog());
+        LinearLayout.LayoutParams xrp = new LinearLayout.LayoutParams(-1, -2);
+        xrp.topMargin = Ui.dp(12);
+        sc.addView(xr, xrp);
+        updateExcSub();
+
+        sc.addView(sectionTitle("مؤقت النوم"));
+        TextView fl = tv(16, Ui.text, false);
+        fl.setText("خفوت الصوت عند انتهاء المؤقت");
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, -2);
+        flp.topMargin = Ui.dp(10);
+        sc.addView(fl, flp);
+        final int[] fv = {0, 3, 5, 10, 15, 30};
+        LinearLayout fr = new LinearLayout(ctx);
+        fadeChips = new TextView[fv.length];
+        for (int i = 0; i < fv.length; i++) {
+            final int val = fv[i];
+            TextView c = tv(13.5f, Ui.text, false);
+            c.setText(val == 0 ? "إيقاف" : val + " ث");
+            c.setGravity(Gravity.CENTER);
+            c.setTextAlignment(TEXT_ALIGNMENT_CENTER);
+            c.setOnClickListener(v -> { Prefs.sp(ctx).edit().putInt("fade", val).apply(); styleFade(fv); });
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, Ui.dp(40), 1f);
+            if (i > 0) cp.setMarginStart(Ui.dp(6));
+            fr.addView(c, cp);
+            fadeChips[i] = c;
+        }
+        LinearLayout.LayoutParams frp = new LinearLayout.LayoutParams(-1, -2);
+        frp.topMargin = Ui.dp(10);
+        sc.addView(fr, frp);
+        styleFade(fv);
+        TextView fh = tv(12.5f, Ui.text2, false);
+        fh.setSingleLine(false);
+        fh.setText("عند انتهاء المؤقت ينخفض الصوت تدريجياً خلال هذه المدة ثم يتوقف التشغيل.");
+        LinearLayout.LayoutParams fhp = new LinearLayout.LayoutParams(-1, -2);
+        fhp.topMargin = Ui.dp(8);
+        sc.addView(fh, fhp);
+
+        sc.addView(sectionTitle("القوائم والمفضلة"));
+        LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(-1, -2);
+        b1.topMargin = Ui.dp(12);
+        sc.addView(actionRow("تصدير القوائم والمفضلة", "يحفظ ملفاً تختار مكانه، لتنقله أو تحفظه احتياطياً.", this::doExport), b1);
+        LinearLayout.LayoutParams b2 = new LinearLayout.LayoutParams(-1, -2);
+        b2.topMargin = Ui.dp(12);
+        sc.addView(actionRow("استيراد القوائم والمفضلة", "يضيف محتوى ملف سبق تصديره إلى ما لديك.", this::doImport), b2);
+
+        sc.addView(sectionTitle("حول التطبيق"));
+        TextView ab = tv(13.5f, Ui.text2, false);
+        ab.setSingleLine(false);
+        ab.setText("الموسيقى، الإصدار 1.22\nيشغّل الملفات الصوتية المخزنة على هاتفك فقط، دون إنترنت ودون جمع أي بيانات.");
+        LinearLayout.LayoutParams abp = new LinearLayout.LayoutParams(-1, -2);
+        abp.topMargin = Ui.dp(10);
+        sc.addView(ab, abp);
+        addView(settingsPage, new LayoutParams(-1, -1));
+        }
+
+    private interface IntPick { void pick(int i); }
+
+    /** A row of equal chips; the picked one is highlighted. */
+    private LinearLayout chipRow(String[] labels, int cur0, IntPick cb) {
+        LinearLayout row = new LinearLayout(ctx);
+        final TextView[] cs = new TextView[labels.length];
+        final int[] cur = {cur0};
+        for (int i = 0; i < labels.length; i++) {
+            final int k = i;
+            TextView c = tv(13.5f, Ui.text, false);
+            c.setText(labels[i]);
+            c.setGravity(Gravity.CENTER);
+            c.setTextAlignment(TEXT_ALIGNMENT_CENTER);
+            c.setSingleLine(true);
+            c.setOnClickListener(v -> {
+                cur[0] = k; cb.pick(k);
+                for (int j = 0; j < cs.length; j++) styleChip(cs[j], j == k);
+            });
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, Ui.dp(40), 1f);
+            if (i > 0) cp.setMarginStart(Ui.dp(6));
+            row.addView(c, cp);
+            cs[i] = c;
+            styleChip(c, i == cur0);
+        }
+        return row;
+    }
+
+    private void styleChip(TextView c, boolean on) {
+        c.setTextColor(on ? 0xFFFFFFFF : Ui.text);
+        c.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        c.setBackground(round(on ? Ui.ACCENT : Ui.card, 20));
+    }
+
+    // ---------- blurred cover background on the player page ----------
+    private Bitmap playerArt;
+    private FrameLayout lyricsBox;
+    private ScrollView lyricsSv;
+    private TextView lyricsTv;
+    private boolean lyricsShown;
+    private final java.util.HashMap<Long, String> lyricsCache = new java.util.HashMap<>();
+    private LinearLayout settingsContent;
+
+    /** Secondary text and icon color; stronger over the blurred cover. */
+    private int sub() { return Ui.blurOn ? (Ui.dark ? 0xFFE2E2EA : 0xFF33333D) : Ui.text2; }
+    private boolean forceBlur;
+
+    /** Preview renders only. */
+    void previewArt(Bitmap b) { forceBlur = true; bigArt.set(b, 1); playerArt = b; applyPlayerBg(); }
+
+    private void applyPlayerBg() {
+        if (player == null) return;
+        boolean on = (forceBlur || Prefs.blurCover(ctx)) && playerArt != null;
+        Ui.blurOn = on;
+        if (on) { playerBlur = new BlurDrawable(playerArt, Ui.bg, 0); player.setBackground(playerBlur); }
+        else { playerBlur = null; player.setBackgroundColor(Ui.bg); }
+        syncBars();
+        if (mini != null) {
+            if (on) mini.setBackground(new BlurDrawable(playerArt, Ui.dark ? Ui.card : Ui.surface, Ui.dp(22)));
+            else mini.setBackground(round(Ui.dark ? Ui.card : Ui.surface, 22));
+            miniArtist.setTextColor(sub());
+        }
+        if (pArtist != null) { pArtist.setTextColor(sub()); tCur.setTextColor(sub()); tTot.setTextColor(sub()); }
+        if (bHeart != null && PlayerService.current() != null) refresh();
+        if (seek != null) seek.invalidate();
+    }
+
+    private BlurDrawable playerBlur;
+
+    /** The system navigation strip takes the colour of the page behind it, so no white strip shows. */
+    void syncBars() {
+        if (!(ctx instanceof android.app.Activity)) return;
+        int col = Ui.bg;
+        if (playerOpen && Ui.blurOn && playerBlur != null) col = playerBlur.bottomColor();
+        android.view.Window w = ((android.app.Activity) ctx).getWindow();
+        w.setNavigationBarColor(col);
+        w.setBackgroundDrawable(new ColorDrawable(col));
+    }
+
+    private static final class BlurDrawable extends android.graphics.drawable.Drawable {
+        private final Bitmap blur;
+        private final int scrim;
+        private final int bottom;
+        int bottomColor() { return bottom; }
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+        private final float rad;
+        BlurDrawable(Bitmap src, int bg, float rad) {
+            this.rad = rad;
+            int n = 40;
+            Bitmap sm = Bitmap.createScaledBitmap(src, n, n, true);
+            int[] px = new int[n * n];
+            sm.getPixels(px, 0, n, 0, 0, n, n);
+            for (int pass = 0; pass < 3; pass++) { px = boxBlur(px, n, true); px = boxBlur(px, n, false); }
+            blur = Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888);
+            scrim = (bg & 0x00FFFFFF) | 0xB0000000;
+            int r = 0, g = 0, b = 0;
+            int x0 = n * 3 / 10, x1 = n * 7 / 10, cnt = x1 - x0;
+            for (int x = x0; x < x1; x++) { int c = px[(n - 1) * n + x]; r += (c >> 16) & 255; g += (c >> 8) & 255; b += c & 255; }
+            r /= cnt; g /= cnt; b /= cnt;
+            float a = 0xB0 / 255f;
+            int br = Math.round(((bg >> 16) & 255) * a + r * (1 - a)), bgc = Math.round(((bg >> 8) & 255) * a + g * (1 - a)), bb = Math.round((bg & 255) * a + b * (1 - a));
+            bottom = 0xFF000000 | (br << 16) | (bgc << 8) | bb;
+        }
+        private static int[] boxBlur(int[] in, int n, boolean horiz) {
+            int[] out = new int[in.length];
+            int rad = 2;
+            for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
+                int a = 0, r = 0, g = 0, b = 0, cnt = 0;
+                for (int d = -rad; d <= rad; d++) {
+                    int xx = horiz ? Math.max(0, Math.min(n - 1, x + d)) : x;
+                    int yy = horiz ? y : Math.max(0, Math.min(n - 1, y + d));
+                    int c = in[yy * n + xx];
+                    a += c >>> 24; r += (c >> 16) & 255; g += (c >> 8) & 255; b += c & 255; cnt++;
+                }
+                out[y * n + x] = ((a / cnt) << 24) | ((r / cnt) << 16) | ((g / cnt) << 8) | (b / cnt);
+            }
+            return out;
+        }
+        @Override public void draw(Canvas c) {
+            android.graphics.Rect b = getBounds();
+            float sc = Math.max(b.width() / (float) blur.getWidth(), b.height() / (float) blur.getHeight());
+            float w = blur.getWidth() * sc, h = blur.getHeight() * sc;
+            float l = b.left + (b.width() - w) / 2f, t = b.top + (b.height() - h) / 2f;
+            c.save();
+            if (rad > 0) { android.graphics.Path cp = new android.graphics.Path(); cp.addRoundRect(new RectF(b), rad, rad, android.graphics.Path.Direction.CW); c.clipPath(cp); } else c.clipRect(b);
+            c.drawBitmap(blur, null, new android.graphics.RectF(l, t, l + w, t + h), p);
+            c.drawColor(scrim);
+            c.restore();
+        }
+        @Override public void getOutline(android.graphics.Outline o) { o.setRoundRect(getBounds(), rad); }
+        @Override public void setAlpha(int a) {}
+        @Override public void setColorFilter(android.graphics.ColorFilter f) {}
+        @Override public int getOpacity() { return android.graphics.PixelFormat.OPAQUE; }
+    }
+
+    private TextView excSub;
+
+    private void updateExcSub() {
+        int n = Prefs.excluded(ctx).size();
+        excSub.setText(n == 0 ? "لا أحد. اختر مجلدات لا تظهر ملفاتها الصوتية في القائمة." : "عدد المجلدات المستبعدة: " + n);
+    }
+
+    private void showFoldersDialog() { dialog(buildFoldersBox()); }
+
+    private LinearLayout buildFoldersBox() {
+        LinearLayout box = dialogBox("المجلدات المستبعدة");
+        TextView hint = tv(12.5f, Ui.text2, false);
+        hint.setSingleLine(false);
+        hint.setText("لا تظهر الملفات الصوتية في المجلدات المحددة ولا في المجلدات داخلها.");
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
+        hp.topMargin = Ui.dp(6);
+        box.addView(hint, hp);
+        final java.util.Set<String> sel = Prefs.excluded(ctx);
+        java.util.TreeMap<String, Integer> fs = Library.folders(ctx);
+        for (String e : sel) if (!fs.containsKey(e)) fs.put(e, 0);
+        ScrollView sv = new ScrollView(ctx);
+        sv.setVerticalScrollBarEnabled(false);
+        LinearLayout lst = new LinearLayout(ctx);
+        lst.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(lst, new LayoutParams(-1, -2));
+        if (fs.isEmpty()) {
+            TextView em = tv(15, Ui.text2, false);
+            em.setText("لا توجد مجلدات فيها ملفات صوتية.");
+            lst.addView(em, new LinearLayout.LayoutParams(-1, Ui.dp(52)));
+        }
+        for (java.util.Map.Entry<String, Integer> en : fs.entrySet()) {
+            final String path = en.getKey();
+            LinearLayout row = new LinearLayout(ctx);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(pressBg());
+            row.setPadding(Ui.dp(4), Ui.dp(6), Ui.dp(4), Ui.dp(6));
+            CheckView cv = new CheckView(ctx);
+            cv.set(sel.contains(path));
+            row.addView(cv, new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(28)));
+            LinearLayout tc = new LinearLayout(ctx);
+            tc.setOrientation(LinearLayout.VERTICAL);
+            TextView nm = tv(15, Ui.text, false);
+            String disp = path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+            nm.setText(disp);
+            nm.setSingleLine(false);
+            nm.setTextDirection(TEXT_DIRECTION_LTR);
+            nm.setTextAlignment(TEXT_ALIGNMENT_VIEW_START);
+            tc.addView(nm);
+            if (en.getValue() > 0) {
+                TextView cn = tv(12, Ui.text2, false);
+                cn.setText(en.getValue() + " ملف");
+                tc.addView(cn);
+            }
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1f);
+            tp.setMarginStart(Ui.dp(12));
+            row.addView(tc, tp);
+            row.setOnClickListener(v -> { if (!sel.remove(path)) sel.add(path); cv.set(sel.contains(path)); });
+            lst.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
+        int maxH = (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.5f);
+        LinearLayout.LayoutParams sp2 = new LinearLayout.LayoutParams(-1, -2);
+        sp2.topMargin = Ui.dp(8);
+        box.addView(new MaxHeight(ctx, sv, maxH), sp2);
+        TextView ok = button("حفظ", true);
+        ok.setOnClickListener(v -> {
+            Prefs.sp(ctx).edit().putStringSet("excluded", new java.util.HashSet<>(sel)).apply();
+            dlg.dismiss();
+            updateExcSub();
+            if (host != null) host.reload();
+        });
+        LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(-1, Ui.dp(48));
+        op.topMargin = Ui.dp(14);
+        box.addView(ok, op);
+        return box;
+    }
+
+    /** Wraps a view and limits its height. */
+    private static final class MaxHeight extends FrameLayout {
+        private final int max;
+        MaxHeight(Context c, View v, int max) { super(c); this.max = max; addView(v, new LayoutParams(-1, -2)); }
+        @Override protected void onMeasure(int w, int h) {
+            super.onMeasure(w, MeasureSpec.makeMeasureSpec(max, MeasureSpec.AT_MOST));
+        }
+    }
+
+    private void styleMin(int[] mv) {
+        int cur = Prefs.minLen(ctx);
+        for (int i = 0; i < mv.length; i++) {
+            boolean on = mv[i] == cur;
+            minChips[i].setTextColor(on ? 0xFFFFFFFF : Ui.text);
+            minChips[i].setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            minChips[i].setBackground(round(on ? Ui.ACCENT : Ui.card, 20));
+        }
+    }
+
+    private void styleFade(int[] fv) {
+        int cur = Prefs.fade(ctx);
+        for (int i = 0; i < fv.length; i++) {
+            boolean on = fv[i] == cur;
+            fadeChips[i].setTextColor(on ? 0xFFFFFFFF : Ui.text);
+            fadeChips[i].setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            fadeChips[i].setBackground(round(on ? Ui.ACCENT : Ui.card, 20));
+        }
+    }
+
+
+    private TextView sectionTitle(String s) {
+        TextView t = tv(13.5f, Ui.ACCENT, true);
+        t.setText(s);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.topMargin = Ui.dp(26);
+        t.setLayoutParams(p);
+        return t;
+    }
+
+    void openSettings(boolean open) {
+        if (open == settingsOpen) return;
+        settingsOpen = open;
+        TimeInterpolator ip = new DecelerateInterpolator(1.6f);
+        if (open) {
+            hideKeyboard();
+            settingsPage.setVisibility(VISIBLE);
+            settingsPage.setTranslationX(-Math.max(getWidth(), Ui.dp(400)));
+            settingsPage.animate().translationX(0).setDuration(260).setInterpolator(ip).start();
+        } else {
+            settingsPage.animate().translationX(-getWidth()).setDuration(200).setInterpolator(ip)
+                    .withEndAction(() -> { if (!settingsOpen) settingsPage.setVisibility(INVISIBLE); }).start();
+        }
+    }
+
+    void showSettingsNow() { settingsOpen = true; settingsPage.setVisibility(VISIBLE); settingsPage.setTranslationX(0); }
+    boolean settingsOpen() { return settingsOpen; }
+
+    // ---------- thumbnails ----------
+    private void loadThumb(Track t, ArtView v) {
+        Bitmap b = thumbs.get(t.id);
+        if (b != null) { v.set(b == NONE ? null : b, t.id); return; }
+        v.set(null, t.id);
+        v.setTag(t.id);
+        pool.execute(() -> {
+            Bitmap r = ArtLoader.load(ctx, t, 160);
+            thumbs.put(t.id, r == null ? NONE : r);
+            h.post(() -> { if (v.getTag() != null && (Long) v.getTag() == t.id) v.set(r, t.id); });
+        });
+    }
+
+    // ---------- list adapter ----------
+    private final class SongAdapter extends BaseAdapter {
+        @Override public int getCount() { return shown.size(); }
+        @Override public Object getItem(int i) { return shown.get(i); }
+        @Override public long getItemId(int i) { return shown.get(i).id; }
+        @Override public View getView(int i, View cv, ViewGroup parent) {
+            Row r;
+            if (cv == null) { r = new Row(ctx); } else r = (Row) cv;
+            r.bind(shown.get(i));
+            return r;
+        }
+    }
+
+    private final class Row extends LinearLayout {
+        final ArtView art; final TextView title, sub; final IconView playing, heart; final CheckView check;
+        Row(Context c) {
+            super(c);
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setPadding(Ui.dp(16), Ui.dp(8), Ui.dp(12), Ui.dp(8));
+            check = new CheckView(c);
+            check.setVisibility(GONE);
+            LayoutParams chp = new LayoutParams(Ui.dp(26), Ui.dp(26));
+            chp.setMarginEnd(Ui.dp(12));
+            addView(check, chp);
+            art = new ArtView(c);
+            addView(art, new LayoutParams(Ui.dp(54), Ui.dp(54)));
+            LinearLayout col = new LinearLayout(c);
+            col.setOrientation(VERTICAL);
+            title = tv(16, Ui.text, false);
+            sub = tv(13, Ui.text2, false);
+            LayoutParams sp = new LayoutParams(-1, -2);
+            sp.topMargin = Ui.dp(4);
+            col.addView(title);
+            col.addView(sub, sp);
+            LayoutParams cp = new LayoutParams(0, -2, 1f);
+            cp.setMarginStart(Ui.dp(14));
+            cp.setMarginEnd(Ui.dp(8));
+            addView(col, cp);
+            heart = new IconView(c, Ui.HEART_FILL, Ui.ACCENT);
+            heart.setClickable(false);
+            heart.pad = 0.18f;
+            addView(heart, new LayoutParams(Ui.dp(24), Ui.dp(24)));
+            playing = new IconView(c, Ui.NOTE, Ui.ACCENT);
+            playing.setClickable(false);
+            addView(playing, new LayoutParams(Ui.dp(26), Ui.dp(26)));
+            setBackground(pressBg());
+        }
+        void bind(Track t) {
+            title.setText(t.title);
+            sub.setText(t.artist + "  \u2022  " + Ui.fmt(t.duration));
+            Track cur = PlayerService.current();
+            boolean on = cur != null && (mode == 4 ? cur == t : (cur.id == t.id && cur.uri.equals(t.uri)));
+            title.setTextColor(on ? Ui.ACCENT : Ui.text);
+            title.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            playing.setVisibility(on ? VISIBLE : GONE);
+            heart.setVisibility(Store.isFav(t.id) ? VISIBLE : GONE);
+            check.setVisibility(selectMode ? VISIBLE : GONE);
+            boolean sel = selectMode && selected.contains(t.id);
+            check.set(sel);
+            if (sel) setBackground(new ColorDrawable(Ui.dark ? 0x30FC4058 : 0x1CFC4058)); else setBackground(pressBg());
+            loadThumb(t, art);
+        }
+    }
+
+    private android.graphics.drawable.StateListDrawable pressBg() {
+        android.graphics.drawable.StateListDrawable s = new android.graphics.drawable.StateListDrawable();
+        s.addState(new int[]{android.R.attr.state_pressed}, new ColorDrawable(Ui.dark ? 0x22FFFFFF : 0x14000000));
+        s.addState(new int[]{}, new ColorDrawable(0));
+        return s;
+    }
+
+    // ---------- mini player ----------
+    private void buildMini() {
+        mini = new LinearLayout(ctx);
+        mini.setOrientation(LinearLayout.HORIZONTAL);
+        mini.setGravity(Gravity.CENTER_VERTICAL);
+        mini.setBackground(round(Ui.dark ? Ui.card : Ui.surface, 22));
+        mini.setElevation(Ui.dp(10));
+        mini.setPadding(Ui.dp(10), 0, Ui.dp(10), 0);
+        miniArt = new ArtView(ctx);
+        miniArt.radiusDp = 14;
+        mini.addView(miniArt, new LinearLayout.LayoutParams(Ui.dp(48), Ui.dp(48)));
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        miniTitle = tv(15, Ui.text, true);
+        miniArtist = tv(12.5f, Ui.text2, false);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
+        sp.topMargin = Ui.dp(3);
+        col.addView(miniTitle);
+        col.addView(miniArtist, sp);
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f);
+        cp.setMarginStart(Ui.dp(12));
+        cp.setMarginEnd(Ui.dp(6));
+        mini.addView(col, cp);
+        miniPrev = new IconView(ctx, Ui.PREV, Ui.text);
+        miniPrev.setContentDescription("السابق");
+        miniPrev.setOnClickListener(v -> skip(false));
+        mini.addView(miniPrev, new LinearLayout.LayoutParams(Ui.dp(40), Ui.dp(44)));
+        miniPlay = new IconView(ctx, Ui.PLAY, 0xFFFFFFFF);
+        miniPlay.fillColor = Ui.ACCENT;
+        miniPlay.pad = 0.27f;
+        miniPlay.setContentDescription("تشغيل أو إيقاف مؤقت");
+        miniPlay.setOnClickListener(v -> toggle());
+        mini.addView(miniPlay, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
+        miniNext = new IconView(ctx, Ui.NEXT, Ui.text);
+        miniNext.setContentDescription("التالي");
+        miniNext.setOnClickListener(v -> skip(true));
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(Ui.dp(40), Ui.dp(44));
+        np.setMarginStart(Ui.dp(0));
+        mini.addView(miniNext, np);
+        mini.setOnClickListener(v -> openPlayer(true));
+        mini.setVisibility(GONE);
+        LayoutParams lp = new LayoutParams(-1, Ui.dp(68));
+        lp.gravity = Gravity.BOTTOM;
+        lp.leftMargin = lp.rightMargin = Ui.dp(14);
+        lp.bottomMargin = Ui.dp(14);
+        addView(mini, lp);
+    }
+
+    // ---------- full player ----------
+    private void buildPlayer() {
+        player = new LinearLayout(ctx) {
+            float dy0, dx0, startY; boolean drag, skip;
+            final int slop = android.view.ViewConfiguration.get(ctx).getScaledTouchSlop();
+            @Override public boolean onInterceptTouchEvent(android.view.MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN:
+                        dx0 = e.getRawX(); dy0 = e.getRawY(); drag = false;
+                        int[] loc = new int[2]; seek.getLocationOnScreen(loc);
+                        skip = e.getRawY() > loc[1] - Ui.dp(24) && e.getRawY() < loc[1] + seek.getHeight() + Ui.dp(24);
+                        if (lyricsShown && lyricsBox != null) {
+                            int[] l2 = new int[2]; lyricsBox.getLocationOnScreen(l2);
+                            if (e.getRawX() >= l2[0] && e.getRawX() <= l2[0] + lyricsBox.getWidth() && e.getRawY() >= l2[1] && e.getRawY() <= l2[1] + lyricsBox.getHeight()) skip = true;
+                        }
+                        break;
+                    case android.view.MotionEvent.ACTION_MOVE:
+                        float dy = e.getRawY() - dy0, dx = e.getRawX() - dx0;
+                        if (!skip && dy > slop && dy > Math.abs(dx) * 1.5f) { drag = true; startY = dy0; return true; }
+                        break;
+                }
+                return false;
+            }
+            @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+                if (!drag) return super.onTouchEvent(e);
+                switch (e.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_MOVE:
+                        setTranslationY(Math.max(0, e.getRawY() - startY));
+                        break;
+                    case android.view.MotionEvent.ACTION_UP:
+                    case android.view.MotionEvent.ACTION_CANCEL:
+                        drag = false;
+                        float t = getTranslationY();
+                        if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP && t > getHeight() * 0.22f) {
+                            playerOpen = true; openPlayer(false); MusicScreen.this.refresh();
+                        } else {
+                            animate().translationY(0).setDuration(200).setInterpolator(new DecelerateInterpolator(1.6f)).start();
+                        }
+                        break;
+                }
+                return true;
+            }
+        };
+        player.setOrientation(LinearLayout.VERTICAL);
+        player.setBackgroundColor(Ui.bg);
+        player.setClickable(true);
+        player.setVisibility(INVISIBLE);
+        player.setElevation(Ui.dp(20));
+
+        FrameLayout top = new FrameLayout(ctx);
+        IconView down = new IconView(ctx, Ui.DOWN, Ui.text);
+        down.pad = 0.2f;
+        down.setContentDescription("إغلاق المشغل");
+        down.setOnClickListener(v -> openPlayer(false));
+        FrameLayout.LayoutParams dl = new FrameLayout.LayoutParams(Ui.dp(48), Ui.dp(48));
+        dl.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+        top.addView(down, dl);
+        IconView queueBtn = new IconView(ctx, Ui.QUEUE, Ui.text);
+        queueBtn.pad = 0.22f;
+        queueBtn.setContentDescription("قائمة التشغيل الحالية");
+        queueBtn.setOnClickListener(v -> { openPlayer(false); setMode(4, null); });
+        FrameLayout.LayoutParams qbl = new FrameLayout.LayoutParams(Ui.dp(44), Ui.dp(48));
+        qbl.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+        qbl.setMarginEnd(Ui.dp(44));
+        top.addView(queueBtn, qbl);
+        IconView dotsBtn = new IconView(ctx, Ui.MORE, Ui.text);
+        dotsBtn.pad = 0.26f;
+        dotsBtn.setContentDescription("المزيد");
+        dotsBtn.setOnClickListener(v -> {
+            int[] loc = new int[2]; v.getLocationOnScreen(loc);
+            lastX = loc[0] + v.getWidth() / 2f; lastY = loc[1] + v.getHeight() * 0.6f;
+            showPlayerMenu();
+        });
+        FrameLayout.LayoutParams dbl = new FrameLayout.LayoutParams(Ui.dp(44), Ui.dp(48));
+        dbl.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+        top.addView(dotsBtn, dbl);
+        timerBtn = new IconView(ctx, Ui.TIMER, Ui.text);
+        timerBtn.pad = 0.22f;
+        timerBtn.setContentDescription("مؤقت النوم");
+        timerBtn.setOnClickListener(v -> showTimerDialog());
+        FrameLayout.LayoutParams tbl = new FrameLayout.LayoutParams(Ui.dp(44), Ui.dp(48));
+        tbl.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+        tbl.setMarginEnd(Ui.dp(88));
+        top.addView(timerBtn, tbl);
+        timerTv = tv(13, Ui.ACCENT, true);
+        timerTv.setVisibility(GONE);
+        FrameLayout.LayoutParams ttl = new FrameLayout.LayoutParams(-2, -2);
+        ttl.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+        ttl.setMarginEnd(Ui.dp(130));
+        top.addView(timerTv, ttl);
+        TextView hd = tv(14, Ui.text2, true);
+        pHead = hd;
+        hd.setText("قيد التشغيل");
+        hd.setTextAlignment(TEXT_ALIGNMENT_CENTER);
+        FrameLayout.LayoutParams hl = new FrameLayout.LayoutParams(-2, -2);
+        hl.gravity = Gravity.CENTER;
+        top.addView(hd, hl);
+        player.addView(top, new LinearLayout.LayoutParams(-1, Ui.dp(52)));
+
+        FrameLayout artHolder = new FrameLayout(ctx);
+        bigArt = new ArtView(ctx);
+        bigArt.radiusDp = 28;
+        bigArt.setElevation(Ui.dp(8));
+        FrameLayout.LayoutParams al = new FrameLayout.LayoutParams(Ui.dp(300), Ui.dp(300));
+        al.gravity = Gravity.CENTER;
+        artHolder.addView(bigArt, al);
+        lyricsSv = new ScrollView(ctx);
+        lyricsSv.setVerticalScrollBarEnabled(false);
+        lyricsSv.setFillViewport(true);
+        lyricsTv = tv(19, Ui.text, false);
+        lyricsTv.setSingleLine(false);
+        lyricsTv.setLineSpacing(0, 1.4f);
+        lyricsTv.setGravity(Gravity.CENTER);
+        lyricsTv.setTextAlignment(TEXT_ALIGNMENT_CENTER);
+        lyricsTv.setPadding(Ui.dp(20), Ui.dp(18), Ui.dp(20), Ui.dp(18));
+        lyricsTv.setOnClickListener(v -> toggleLyrics());
+        lyricsSv.addView(lyricsTv, new FrameLayout.LayoutParams(-1, -2));
+        lyricsBox = new FrameLayout(ctx);
+        lyricsBox.setBackground(round(Ui.dark ? 0xFC1C1C21 : 0xFCFFFFFF, 26));
+        lyricsBox.setElevation(Ui.dp(14));
+        lyricsBox.setVisibility(GONE);
+        lyricsBox.setOnClickListener(v -> toggleLyrics());
+        lyricsBox.addView(lyricsSv, new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout.LayoutParams lbp = new FrameLayout.LayoutParams(-1, -1);
+        lbp.setMargins(Ui.dp(6), Ui.dp(4), Ui.dp(6), Ui.dp(4));
+        artHolder.addView(lyricsBox, lbp);
+        bigArt.setOnClickListener(v -> toggleLyrics());
+        player.addView(artHolder, new LinearLayout.LayoutParams(-1, 0, 1f));
+        artHolder.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
+            int s = Math.min(r - l, b - t) - Ui.dp(16);
+            s = Math.max(Ui.dp(120), s);
+            if (bigArt.getLayoutParams().width != s) {
+                bigArt.getLayoutParams().width = s; bigArt.getLayoutParams().height = s; bigArt.requestLayout();
+            }
+        });
+
+        pTitle = tv(24, Ui.text, true);
+        pTitle.setEllipsize(TextUtils.TruncateAt.MARQUEE);
+        pTitle.setMarqueeRepeatLimit(-1);
+        pTitle.setSelected(true);
+        pArtist = tv(16, sub(), false);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-1, -2);
+        ap.topMargin = Ui.dp(8);
+        LinearLayout tr = new LinearLayout(ctx);
+        tr.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout tcol = new LinearLayout(ctx);
+        tcol.setOrientation(LinearLayout.VERTICAL);
+        tcol.addView(pTitle, new LinearLayout.LayoutParams(-1, -2));
+        tcol.addView(pArtist, ap);
+        bHeart = new IconView(ctx, Ui.HEART, sub());
+        bHeart.pad = 0.2f;
+        bHeart.setContentDescription("المفضلة");
+        bHeart.setOnClickListener(v -> {
+            Track ct = PlayerService.current();
+            if (ct == null) return;
+            Store.toggleFav(ct.id);
+            applyFilter();
+            refresh();
+        });
+        LinearLayout.LayoutParams hp2 = new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44));
+        hp2.gravity = Gravity.START;
+        hp2.setMarginStart(Ui.dp(-10));
+        tr.addView(bHeart, hp2);
+        tr.addView(tcol, new LinearLayout.LayoutParams(-1, -2));
+        player.addView(tr, new LinearLayout.LayoutParams(-1, -2));
+
+        seek = new SeekView(ctx);
+        seek.cb = f -> {
+            PlayerService s = PlayerService.inst;
+            if (s != null) s.seekTo((int) (f * s.duration()));
+        };
+        LinearLayout.LayoutParams sk = new LinearLayout.LayoutParams(-1, Ui.dp(40));
+        sk.topMargin = Ui.dp(18);
+        player.addView(seek, sk);
+        LinearLayout times = new LinearLayout(ctx);
+        times.setPadding(Ui.dp(8), 0, Ui.dp(8), 0);
+        tCur = tv(12.5f, sub(), false);
+        tTot = tv(12.5f, sub(), false);
+        tTot.setTextAlignment(TEXT_ALIGNMENT_VIEW_END);
+        times.setGravity(Gravity.TOP);
+        times.addView(tCur, new LinearLayout.LayoutParams(0, -2, 1f));
+        for (int sgn = -1; sgn <= 1; sgn += 2) {
+            final int d = sgn;
+            LinearLayout sk10 = new LinearLayout(ctx);
+            sk10.setOrientation(LinearLayout.VERTICAL);
+            sk10.setGravity(Gravity.CENTER_HORIZONTAL);
+            sk10.setClickable(true);
+            sk10.setContentDescription(d < 0 ? "رجوع 10 ثوانٍ" : "تقديم 10 ثوانٍ");
+            sk10.setOnClickListener(v -> { PlayerService s = PlayerService.inst; if (s != null) { s.seekBy(d * 10000); updateProgress(); } });
+            IconView ic = new IconView(ctx, d < 0 ? Ui.SKIP_BACK : Ui.SKIP_FWD, Ui.text);
+            ic.pad = 0.14f;
+            ic.setClickable(false);
+            sk10.addView(ic, new LinearLayout.LayoutParams(Ui.dp(40), Ui.dp(36)));
+            LinearLayout lb = new LinearLayout(ctx);
+            lb.setLayoutDirection(LAYOUT_DIRECTION_LTR);
+            lb.setGravity(Gravity.CENTER);
+            String[] parts = {d < 0 ? "-" : "+", "10"};
+            for (String pt : parts) {
+                TextView pv = tv(12, sub(), true);
+                pv.setText(pt);
+                lb.addView(pv, new LinearLayout.LayoutParams(-2, -2));
+            }
+            sk10.addView(lb, new LinearLayout.LayoutParams(-2, -2));
+            LinearLayout.LayoutParams skp = new LinearLayout.LayoutParams(Ui.dp(52), -2);
+            if (d > 0) skp.setMarginStart(Ui.dp(10));
+            times.addView(sk10, skp);
+        }
+        times.addView(tTot, new LinearLayout.LayoutParams(0, -2, 1f));
+        player.addView(times, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout ctl = new LinearLayout(ctx);
+        ctl.setGravity(Gravity.CENTER_VERTICAL);
+        ctl.setOrientation(LinearLayout.HORIZONTAL);
+        bShuffle = new IconView(ctx, Ui.SHUFFLE, sub());
+        bShuffle.thin = true;
+        bShuffle.setContentDescription("خلط");
+        bShuffle.setOnClickListener(v -> { PlayerService.shuffle = !PlayerService.shuffle; PlayerService.notifyAllListeners(); refresh(); });
+        bPrev = new IconView(ctx, Ui.PREV, Ui.text);
+        bPrev.thin = true;
+        bPrev.setContentDescription("السابق");
+        bPrev.pad = 0.18f;
+        bPrev.setOnClickListener(v -> skip(false));
+        bPlay = new IconView(ctx, Ui.PLAY, 0xFFFFFFFF);
+        bPlay.fillColor = Ui.ACCENT;
+        bPlay.pad = 0.3f;
+        bPlay.setContentDescription("تشغيل أو إيقاف مؤقت");
+        bPlay.setOnClickListener(v -> toggle());
+        bNext = new IconView(ctx, Ui.NEXT, Ui.text);
+        bNext.thin = true;
+        bNext.setContentDescription("التالي");
+        bNext.pad = 0.18f;
+        bNext.setOnClickListener(v -> skip(true));
+        bRepeat = new IconView(ctx, Ui.REPEAT, sub());
+        bRepeat.thin = true;
+        bRepeat.setContentDescription("تكرار");
+        bRepeat.setOnClickListener(v -> { PlayerService.repeat = (PlayerService.repeat + 1) % 3; refresh(); });
+        ctl.addView(bShuffle, new LinearLayout.LayoutParams(0, Ui.dp(52), 1f));
+        ctl.addView(bPrev, new LinearLayout.LayoutParams(0, Ui.dp(60), 1f));
+        ctl.addView(bPlay, new LinearLayout.LayoutParams(Ui.dp(76), Ui.dp(76)));
+        ctl.addView(bNext, new LinearLayout.LayoutParams(0, Ui.dp(60), 1f));
+        ctl.addView(bRepeat, new LinearLayout.LayoutParams(0, Ui.dp(52), 1f));
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, Ui.dp(80));
+        cl.topMargin = Ui.dp(14);
+        player.addView(ctl, cl);
+
+        addView(player, new LayoutParams(-1, -1));
+    }
+
+    void openPlayer(boolean open) {
+        if (open == playerOpen) return;
+        if (open && PlayerService.current() == null) return;
+        playerOpen = open;
+        syncBars();
+        if (open) hideKeyboard();
+        TimeInterpolator ip = new DecelerateInterpolator(1.6f);
+        if (open) {
+            player.setVisibility(VISIBLE);
+            player.setTranslationY(getHeight() > 0 ? getHeight() : Ui.dp(800));
+            player.animate().translationY(0).setDuration(280).setInterpolator(ip).start();
+            refresh();
+        } else {
+            player.animate().translationY(getHeight()).setDuration(220).setInterpolator(ip)
+                    .withEndAction(() -> { if (!playerOpen) player.setVisibility(INVISIBLE); }).start();
+        }
+    }
+
+    /** Preview/testing: show the player instantly without animation. */
+    void showPlayerNow() {
+        if (PlayerService.current() == null) return;
+        playerOpen = true;
+        syncBars();
+        player.setVisibility(VISIBLE);
+        player.setTranslationY(0);
+        refresh();
+    }
+
+    boolean playerOpen() { return playerOpen; }
+
+    // ---------- control ----------
+    private void toggle() {
+        PlayerService s = PlayerService.inst;
+        if (s == null) { if (PlayerService.current() != null) PlayerService.start(ctx, PlayerService.queue, PlayerService.index); return; }
+        if (PlayerService.playing) s.pause(); else s.play();
+    }
+
+    private void skip(boolean forward) {
+        PlayerService s = PlayerService.inst;
+        if (s == null) return;
+        if (forward) s.next(true); else s.prev();
+    }
+
+    // ---------- state ----------
+    @Override public void onChanged() { refresh(); }
+
+    void refresh() {
+        Track t = PlayerService.current();
+        boolean has = t != null;
+        boolean wasShown = mini.getVisibility() == VISIBLE;
+        mini.setVisibility(has && !playerOpen ? VISIBLE : (has ? INVISIBLE : GONE));
+        if (!wasShown && mini.getVisibility() == VISIBLE) {
+            mini.setAlpha(0f);
+            mini.setTranslationY(Ui.dp(40));
+            mini.animate().alpha(1f).translationY(0).setDuration(240).setInterpolator(new DecelerateInterpolator(1.6f)).start();
+        }
+        if (!has) return;
+        if (t.id != lastTrackId) {
+            lastTrackId = t.id;
+            hideLyrics(false);
+            miniTitle.setText(t.title);
+            miniArtist.setText(t.artist);
+            pTitle.setText(t.title);
+            pArtist.setText(t.artist);
+            tTot.setText(Ui.fmt(t.duration));
+            loadThumb(t, miniArt);
+            bigArt.set(thumbs.get(t.id) == NONE ? null : thumbs.get(t.id), t.id);
+            playerArt = thumbs.get(t.id) == NONE ? null : thumbs.get(t.id);
+            applyPlayerBg();
+            final long id = t.id;
+            pool.execute(() -> {
+                Bitmap b = ArtLoader.load(ctx, t, 768);
+                h.post(() -> { if (lastTrackId == id) { bigArt.set(b, id); if (b != null) { playerArt = b; applyPlayerBg(); } } });
+            });
+            adapter.notifyDataSetChanged();
+            if (mode == 4) applyFilter();
+            bigArt.setAlpha(0.15f);
+            bigArt.animate().alpha(1f).setDuration(220).start();
+        }
+        bigArt.setCircle(!PlayerService.playing);
+        int pt = PlayerService.playing ? Ui.PAUSE : Ui.PLAY;
+        miniPlay.set(pt, 0xFFFFFFFF);
+        bPlay.set(pt, 0xFFFFFFFF);
+        boolean fv = Store.isFav(t.id);
+        bHeart.set(fv ? Ui.HEART_FILL : Ui.HEART, fv ? Ui.ACCENT : sub());
+        bShuffle.set(Ui.SHUFFLE, PlayerService.shuffle ? Ui.ACCENT : sub());
+        bRepeat.set(PlayerService.repeat == 2 ? Ui.REPEAT_ONE : Ui.REPEAT, PlayerService.repeat == 0 ? sub() : Ui.ACCENT);
+        updateProgress();
+    }
+
+    private void updateProgress() {
+        PlayerService s = PlayerService.inst;
+        Track t = PlayerService.current();
+        if (t == null) return;
+        int pos = s == null ? 0 : s.position();
+        int dur = s == null ? (int) t.duration : s.duration();
+        if (!seek.touching) seek.progress = dur > 0 ? Math.min(1f, pos / (float) dur) : 0f;
+        seek.invalidate();
+        long rem = PlayerService.sleepRemaining();
+        timerTv.setVisibility(rem > 0 ? VISIBLE : GONE);
+        if (pHead != null) pHead.setVisibility(rem > 0 ? INVISIBLE : VISIBLE);
+        if (rem > 0) timerTv.setText(Ui.fmt(rem));
+        timerBtn.set(Ui.TIMER, rem > 0 ? Ui.ACCENT : Ui.text);
+        tCur.setText(Ui.fmt(pos));
+        tTot.setText(Ui.fmt(dur));
+    }
+
+    private final Runnable ticker = new Runnable() {
+        @Override public void run() {
+            if (playerOpen && (PlayerService.playing || PlayerService.sleepRemaining() > 0)) updateProgress();
+            h.postDelayed(this, 500);
+        }
+    };
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        PlayerService.listeners.add(this);
+        h.post(ticker);
+        refresh();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        PlayerService.listeners.remove(this);
+        h.removeCallbacksAndMessages(null);
+        super.onDetachedFromWindow();
+    }
+}
