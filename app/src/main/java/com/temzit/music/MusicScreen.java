@@ -2142,7 +2142,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         sc.addView(sectionTitle("حول التطبيق"));
         TextView ab = tv(13.5f, Ui.text2, false);
         ab.setSingleLine(false);
-        ab.setText("الموسيقى، الإصدار 1.22\nيشغّل الملفات الصوتية المخزنة على هاتفك فقط، دون إنترنت ودون جمع أي بيانات.");
+        ab.setText("الموسيقى، الإصدار 1.23\nيشغّل الملفات الصوتية المخزنة على هاتفك فقط، دون إنترنت ودون جمع أي بيانات.");
         LinearLayout.LayoutParams abp = new LinearLayout.LayoutParams(-1, -2);
         abp.topMargin = Ui.dp(10);
         sc.addView(ab, abp);
