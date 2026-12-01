@@ -1227,7 +1227,10 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
 
     private void showMenu(String[] labels, Runnable[] acts, boolean[] danger, int defIcon) {
         final android.widget.PopupWindow[] ref = new android.widget.PopupWindow[1];
-        showPopup(menuBox(labels, acts, danger, ref, defIcon), menuWidth(), Ui.dp(16) + Ui.dp(52) * labels.length, ref);
+        LinearLayout mb = menuBox(labels, acts, danger, ref, defIcon);
+        mb.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int fit = Math.max(Ui.dp(170), Math.min(mb.getMeasuredWidth() + Ui.dp(8), menuWidth()));
+        showPopup(mb, fit, Ui.dp(16) + Ui.dp(52) * labels.length, ref);
     }
 
     private int menuWidth() { return Math.min(Ui.dp(300), ctx.getResources().getDisplayMetrics().widthPixels - Ui.dp(24)); }
@@ -1921,7 +1924,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         FrameLayout f = new FrameLayout(ctx);
         f.setBackgroundColor(Ui.dark ? 0xFF050507 : 0xFFB8B4B4);
         f.setPadding(Ui.dp(20), Ui.dp(60), Ui.dp(20), Ui.dp(60));
-        if (kind == 11) { b.setBackground(round(Ui.surface, 18)); f.addView(b, new FrameLayout.LayoutParams(menuWidth(), -2, Gravity.TOP | Gravity.START)); }
+        if (kind == 11) { b.setBackground(round(Ui.surface, 18)); b.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); f.addView(b, new FrameLayout.LayoutParams(Math.max(Ui.dp(170), Math.min(b.getMeasuredWidth() + Ui.dp(8), menuWidth())), -2, Gravity.TOP | Gravity.START)); }
         else f.addView(b, new FrameLayout.LayoutParams(-1, -2));
         return f;
     }
@@ -2918,8 +2921,8 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
             refresh();
         });
         LinearLayout.LayoutParams hp2 = new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44));
-        hp2.gravity = Gravity.START;
-        hp2.setMarginStart(Ui.dp(-10));
+        hp2.gravity = Gravity.END;
+        hp2.setMarginEnd(Ui.dp(-10));
         tr.addView(bHeart, hp2);
         tr.addView(tcol, new LinearLayout.LayoutParams(-1, -2));
         controls.addView(tr, new LinearLayout.LayoutParams(-1, -2));
