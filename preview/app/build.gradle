@@ -1,0 +1,12 @@
+// Layout-render and unit tests for the music app. Sources point at ../../app (the real app).
+plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android'; id 'app.cash.paparazzi' }
+android {
+  namespace 'com.temzit.music'
+  compileSdk 34
+  defaultConfig { minSdk 26; targetSdk 34 }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+  kotlinOptions { jvmTarget = '17' }
+  sourceSets { main { java.srcDirs = ['../../app/src/main/java']
+     res.srcDirs = ['../../app/src/main/res']
+     manifest.srcFile '../../app/src/main/AndroidManifest.xml' } }
+}
