@@ -7,7 +7,7 @@ import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.View;
 
-/** Progress bar that fills from the right (RTL base). */
+/** Progress bar that fills from the start edge: right in RTL, left in LTR. */
 final class SeekView extends View {
     interface Callback { void onSeek(float fraction); }
     float progress = 0f;
@@ -24,15 +24,18 @@ final class SeekView extends View {
         float l = pad, r = w - pad;
         p.setColor(Ui.blurOn ? (Ui.dark ? 0x66FFFFFF : 0x4D000000) : (Ui.dark ? 0x33FFFFFF : 0x1F000000));
         c.drawRoundRect(new RectF(l, cy - th / 2, r, cy + th / 2), th, th, p);
-        float x = r - (r - l) * progress;
+        boolean rtl = Loc.rtl();
+        float x = rtl ? r - (r - l) * progress : l + (r - l) * progress;
         p.setColor(Ui.ACCENT);
-        c.drawRoundRect(new RectF(x, cy - th / 2, r, cy + th / 2), th, th, p);
+        if (rtl) c.drawRoundRect(new RectF(x, cy - th / 2, r, cy + th / 2), th, th, p);
+        else c.drawRoundRect(new RectF(l, cy - th / 2, x, cy + th / 2), th, th, p);
         c.drawCircle(x, cy, Ui.dp(touching ? 9 : 7), p);
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         float pad = Ui.dp(8), w = getWidth() - 2 * pad;
-        float f = 1f - (e.getX() - pad) / w;
+        float f = (e.getX() - pad) / w;
+        if (Loc.rtl()) f = 1f - f;
         f = Math.max(0f, Math.min(1f, f));
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:

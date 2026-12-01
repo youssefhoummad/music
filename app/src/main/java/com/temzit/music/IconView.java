@@ -27,7 +27,16 @@ final class IconView extends View {
         float in = s * pad;
         p.setColor(color);
         Ui.thin = thin;
-        Ui.draw(c, type, new RectF((w - s) / 2 + in, (h - s) / 2 + in, (w + s) / 2 - in, (h + s) / 2 - in), p);
+        RectF box = new RectF((w - s) / 2 + in, (h - s) / 2 + in, (w + s) / 2 - in, (h + s) / 2 - in);
+        // Icons are drawn for RTL; mirror direction icons when the UI is LTR.
+        if (!Loc.rtl() && (type == Ui.NEXT || type == Ui.PREV || type == Ui.BACK || type == Ui.SORT)) {
+            c.save();
+            c.scale(-1f, 1f, w / 2f, h / 2f);
+            Ui.draw(c, type, box, p);
+            c.restore();
+        } else {
+            Ui.draw(c, type, box, p);
+        }
         Ui.thin = false;
     }
 

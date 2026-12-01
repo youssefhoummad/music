@@ -107,7 +107,6 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         ctx = c;
         Ui.init(c);
         Store.load(c);
-        setLayoutDirection(LAYOUT_DIRECTION_RTL);
         setBackgroundColor(Ui.bg);
         buildMain();
         buildMini();
@@ -159,7 +158,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     }
 
     private void applyInsets() {
-        header.setPadding(Ui.dp(20), insetTop + Ui.dp(16), Ui.dp(12), Ui.dp(8));
+        header.setPaddingRelative(Ui.dp(12), insetTop + Ui.dp(16), Ui.dp(20), Ui.dp(8));
         searchRow.setPadding(Ui.dp(16), insetTop + Ui.dp(10), Ui.dp(16), Ui.dp(8));
         list.setPadding(0, 0, 0, Ui.dp(100) + insetBottom);
         ((LayoutParams) mini.getLayoutParams()).bottomMargin = Ui.dp(14) + insetBottom;
@@ -226,7 +225,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         LinearLayout box = new LinearLayout(ctx);
         box.setGravity(Gravity.CENTER_VERTICAL);
         box.setBackground(round(Ui.card, 24));
-        box.setPadding(Ui.dp(16), 0, Ui.dp(4), 0);
+        box.setPaddingRelative(Ui.dp(4), 0, Ui.dp(16), 0);
         searchEt = new EditText(ctx);
         searchEt.setHint(Loc.s(R.string.search_hint));
         searchEt.setHintTextColor(Ui.text2);
@@ -456,7 +455,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         selBar.setVisibility(selectMode ? VISIBLE : GONE);
         chipsScroll.setVisibility(selectMode || sr || mode == 3 || mode == 6 || mode == 8 ? GONE : VISIBLE);
         actionsRow.setVisibility(!selectMode && !sr && (mode == 3 || mode == 6 || mode == 8) ? VISIBLE : GONE);
-        selBar.setPadding(Ui.dp(12), insetTop + Ui.dp(10), Ui.dp(8), Ui.dp(8));
+        selBar.setPaddingRelative(Ui.dp(8), insetTop + Ui.dp(10), Ui.dp(12), Ui.dp(8));
         selRemove.setVisibility(mode == 3 || mode == 4 ? VISIBLE : GONE);
     }
 
@@ -1241,7 +1240,6 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     /** One menu row: thin icon on the right (RTL), then the label. */
     private LinearLayout menuRow(int icon, String label, int color) {
         LinearLayout row = new LinearLayout(ctx);
-        row.setLayoutDirection(LAYOUT_DIRECTION_RTL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(Ui.dp(20), 0, Ui.dp(20), 0);
         row.setBackground(pressBg());
@@ -1265,7 +1263,6 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     private LinearLayout menuBox(String[] labels, Runnable[] acts, boolean[] danger, final android.widget.PopupWindow[] ref, int defIcon) {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setLayoutDirection(LAYOUT_DIRECTION_RTL);
         box.setPadding(0, Ui.dp(8), 0, Ui.dp(8));
         box.setBackground(round(Ui.dark ? Ui.card : Ui.surface, 18));
         for (int i = 0; i < labels.length; i++) {
@@ -1574,9 +1571,8 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         @Override public long getItemId(int i) { return i; }
         @Override public View getView(int i, View cv, ViewGroup parent) {
             LinearLayout r = new LinearLayout(ctx);
-            r.setLayoutDirection(LAYOUT_DIRECTION_RTL);
             r.setGravity(Gravity.CENTER_VERTICAL);
-            r.setPadding(Ui.dp(20), Ui.dp(8), Ui.dp(16), Ui.dp(8));
+            r.setPaddingRelative(Ui.dp(16), Ui.dp(8), Ui.dp(20), Ui.dp(8));
             r.setBackground(pressBg());
             Album al = src().get(i);
             ArtView a = new ArtView(ctx);
@@ -1612,9 +1608,8 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         @Override public long getItemId(int i) { return Store.lists.get(i).id; }
         @Override public View getView(int i, View cv, ViewGroup parent) {
             LinearLayout r = new LinearLayout(ctx);
-            r.setLayoutDirection(LAYOUT_DIRECTION_RTL);
             r.setGravity(Gravity.CENTER_VERTICAL);
-            r.setPadding(Ui.dp(20), Ui.dp(8), Ui.dp(16), Ui.dp(8));
+            r.setPaddingRelative(Ui.dp(16), Ui.dp(8), Ui.dp(20), Ui.dp(8));
             r.setBackground(pressBg());
             Store.Playlist p = Store.lists.get(i);
             ArtView a = new ArtView(ctx);
@@ -1704,7 +1699,6 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         android.app.Dialog d = new android.app.Dialog(ctx);
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         FrameLayout wrap = new FrameLayout(ctx);
-        wrap.setLayoutDirection(LAYOUT_DIRECTION_RTL);
         content.setBackground(round(Ui.surface, 26));
         int sw = ctx.getResources().getDisplayMetrics().widthPixels;
         int w = Math.min(sw - Ui.dp(40), Ui.dp(360));
@@ -1752,7 +1746,6 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     private LinearLayout buildSortBox(final android.widget.PopupWindow[] ref) {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setLayoutDirection(LAYOUT_DIRECTION_RTL);
         box.setPadding(0, Ui.dp(8), 0, Ui.dp(8));
         box.setBackground(round(Ui.dark ? Ui.card : Ui.surface, 18));
         String[] names = {Loc.s(R.string.title), Loc.s(R.string.artist), Loc.s(R.string.album), Loc.s(R.string.year)};
@@ -1897,11 +1890,9 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
                 : kind == 4 ? buildFoldersBox() : kind == 3 ? menuBox(new String[]{Loc.s(R.string.select), Loc.s(R.string.add_to_favorites), Loc.s(R.string.add_to_queue), Loc.s(R.string.add_to_playlist), Loc.s(R.string.show_in_folder), Loc.s(R.string.delete_file)}, new Runnable[]{() -> {}, () -> {}, () -> {}, () -> {}, () -> {}, () -> {}}, new boolean[]{false, false, false, false, false, true}, null)
                 : buildSortBox(null);
         b.setBackground(round(Ui.surface, 26));
-        b.setLayoutDirection(LAYOUT_DIRECTION_RTL);
         FrameLayout f = new FrameLayout(ctx);
         f.setBackgroundColor(Ui.dark ? 0xFF050507 : 0xFFB8B4B4);
         f.setPadding(Ui.dp(20), Ui.dp(60), Ui.dp(20), Ui.dp(60));
-        f.setLayoutDirection(LAYOUT_DIRECTION_RTL);
         f.addView(b, new FrameLayout.LayoutParams(-1, -2));
         return f;
     }
@@ -1964,6 +1955,36 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         LinearLayout.LayoutParams thp = new LinearLayout.LayoutParams(-1, -2);
         thp.topMargin = Ui.dp(8);
         sc.addView(th, thp);
+
+        sc.addView(sectionTitle(Loc.s(R.string.language)));
+        TextView lh = tv(12.5f, Ui.text2, false);
+        lh.setSingleLine(false);
+        lh.setText(Loc.s(R.string.language_sub));
+        LinearLayout.LayoutParams lhp = new LinearLayout.LayoutParams(-1, -2);
+        lhp.topMargin = Ui.dp(8);
+        sc.addView(lh, lhp);
+        LinearLayout lseg = new LinearLayout(ctx);
+        String[] lnames = {Loc.s(R.string.auto), Loc.s(R.string.lang_ar), Loc.s(R.string.lang_en)};
+        int lcur = Prefs.lang(ctx);
+        for (int i = 0; i < 3; i++) {
+            final int k = i;
+            TextView c = tv(15, k == lcur ? 0xFFFFFFFF : Ui.text, k == lcur);
+            c.setText(lnames[i]);
+            c.setGravity(Gravity.CENTER);
+            c.setTextAlignment(TEXT_ALIGNMENT_CENTER);
+            c.setBackground(round(k == lcur ? Ui.ACCENT : Ui.card, 22));
+            c.setOnClickListener(v -> {
+                if (Prefs.lang(ctx) == k) return;
+                Prefs.setLang(ctx, k);
+                if (host != null) host.recreateUi();
+            });
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, Ui.dp(44), 1f);
+            if (i > 0) cp.setMarginStart(Ui.dp(8));
+            lseg.addView(c, cp);
+        }
+        LinearLayout.LayoutParams lsp = new LinearLayout.LayoutParams(-1, -2);
+        lsp.topMargin = Ui.dp(10);
+        sc.addView(lseg, lsp);
 
         sc.addView(sectionTitle(Loc.s(R.string.default_screen)));
         TextView hl0 = tv(16, Ui.text, false);
@@ -2404,10 +2425,11 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         if (open) {
             hideKeyboard();
             settingsPage.setVisibility(VISIBLE);
-            settingsPage.setTranslationX(-Math.max(getWidth(), Ui.dp(400)));
+            int dir = Loc.rtl() ? -1 : 1;
+            settingsPage.setTranslationX(dir * Math.max(getWidth(), Ui.dp(400)));
             settingsPage.animate().translationX(0).setDuration(260).setInterpolator(ip).start();
         } else {
-            settingsPage.animate().translationX(-getWidth()).setDuration(200).setInterpolator(ip)
+            settingsPage.animate().translationX((Loc.rtl() ? -1 : 1) * getWidth()).setDuration(200).setInterpolator(ip)
                     .withEndAction(() -> { if (!settingsOpen) settingsPage.setVisibility(INVISIBLE); }).start();
         }
     }
@@ -2447,7 +2469,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
             super(c);
             setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER_VERTICAL);
-            setPadding(Ui.dp(16), Ui.dp(8), Ui.dp(12), Ui.dp(8));
+            setPaddingRelative(Ui.dp(12), Ui.dp(8), Ui.dp(16), Ui.dp(8));
             check = new CheckView(c);
             check.setVisibility(GONE);
             LayoutParams chp = new LayoutParams(Ui.dp(26), Ui.dp(26));
