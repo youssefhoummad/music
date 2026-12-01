@@ -6,6 +6,7 @@ import app.cash.paparazzi.Paparazzi
 import com.android.resources.Density
 import com.android.resources.LayoutDirection
 import com.android.resources.NightMode
+import com.android.resources.ScreenOrientation
 import com.android.ide.common.rendering.api.SessionParams
 import org.junit.Rule
 import org.junit.Test
@@ -13,7 +14,7 @@ import org.junit.Test
 /** Language x form-factor matrix. One class per device (layoutlib allows one scene per class). */
 open class I18nBase(lang: String, dir: LayoutDirection, w: Int, h: Int, private val tag: String, phone: Boolean) {
     private val base = if (phone) DeviceConfig.PIXEL_5.copy(density = Density.create(440), xdpi = 440, ydpi = 440) else DeviceConfig.PIXEL_C
-    @get:Rule val p = Paparazzi(deviceConfig = base.copy(screenWidth = w, screenHeight = h, locale = lang, layoutDirection = dir, nightMode = NightMode.NOTNIGHT),
+    @get:Rule val p = Paparazzi(deviceConfig = base.copy(screenWidth = w, screenHeight = h, orientation = if (h > w) ScreenOrientation.PORTRAIT else ScreenOrientation.LANDSCAPE, locale = lang, layoutDirection = dir, nightMode = NightMode.NOTNIGHT),
         theme = "android:Theme.Material.Light.NoActionBar", renderingMode = SessionParams.RenderingMode.NORMAL, supportsRtl = true)
 
     private fun tracks(): List<Track> {
@@ -30,7 +31,7 @@ open class I18nBase(lang: String, dir: LayoutDirection, w: Int, h: Int, private 
         Ui.blurOn = false; val ts = tracks()
         PlayerService.queue = ts; PlayerService.index = 1; PlayerService.playing = true; PlayerService.sleepEnd = 0
         PlayerService.shuffle = false; PlayerService.repeat = 0
-        Prefs.sp(p.context).edit().putBoolean("introDone", true).apply()
+        Prefs.previewIntroDone = true
         Loc.setExact(p.context)
         val v = MusicScreen(p.context)
         Store.favs.clear(); Store.lists.clear()

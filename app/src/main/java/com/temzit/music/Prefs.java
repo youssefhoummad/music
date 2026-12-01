@@ -8,7 +8,8 @@ final class Prefs {
     static int theme(Context c) { return sp(c).getInt("theme", 0); } // 0 system, 1 light, 2 dark
     static int lang(Context c) { return sp(c).getInt("lang", Loc.AUTO); } // Loc.AUTO/AR/EN
     static void setLang(Context c, int v) { sp(c).edit().putInt("lang", v).apply(); }
-    static boolean introDone(Context c) { return sp(c).getBoolean("introDone", false); }
+    static Boolean previewIntroDone; // layout-render tests only (their SharedPreferences is a stub)
+    static boolean introDone(Context c) { return previewIntroDone != null ? previewIntroDone : sp(c).getBoolean("introDone", false); }
     static boolean showAll(Context c) { return sp(c).getBoolean("showAll", false); }
     static int minLen(Context c) { return sp(c).getInt("minLen", 30); }
     static java.util.Set<String> previewExc; // preview renders only

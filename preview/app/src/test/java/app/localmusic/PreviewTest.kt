@@ -26,7 +26,7 @@ class PreviewTest {
     private fun screen(): MusicScreen {
         Ui.blurOn = false; val ts = tracks()
         PlayerService.queue = ts; PlayerService.index = 1; PlayerService.playing = true; PlayerService.sleepEnd = 0
-        Prefs.sp(light.context).edit().putBoolean("introDone", true).apply()
+        Prefs.previewIntroDone = true
         Loc.setExact(light.context)
         val v = MusicScreen(light.context)
         Store.favs.clear(); Store.lists.clear()

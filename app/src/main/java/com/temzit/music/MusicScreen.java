@@ -863,6 +863,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(LinearLayout.VERTICAL);
         TextView a = tv(16, Ui.text, false);
+        a.setSingleLine(false);
         a.setText(title);
         col.addView(a);
         if (subtitle != null) {
@@ -892,6 +893,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(LinearLayout.VERTICAL);
         TextView a = tv(16, Ui.text, false);
+        a.setSingleLine(false);
         a.setText(title);
         col.addView(a);
         if (subtitle != null) {
@@ -2171,6 +2173,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         LinearLayout bcol = new LinearLayout(ctx);
         bcol.setOrientation(LinearLayout.VERTICAL);
         TextView bt = tv(16, Ui.text, false);
+        bt.setSingleLine(false);
         bt.setText(Loc.s(R.string.blur_cover));
         TextView bh = tv(12.5f, Ui.text2, false);
         bh.setSingleLine(false);
