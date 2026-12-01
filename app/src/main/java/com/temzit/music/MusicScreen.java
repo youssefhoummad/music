@@ -99,6 +99,13 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     private SeekView seek;
     private IconView bPlay, bNext, bPrev, bShuffle, bRepeat;
     private boolean playerOpen = false;
+    private boolean twoPane = false;
+    private FrameLayout introPage;
+    private HorizontalScrollView introSv;
+    private LinearLayout introDots;
+    private TextView introSkip, introGo;
+    private int introIdx = 0, introStartPage = 0, introW = 0;
+    private final Handler introSnap = new Handler(Looper.getMainLooper());
     private long lastTrackId = Long.MIN_VALUE;
     private long bigArtFor = Long.MIN_VALUE;
 
@@ -112,7 +119,9 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         buildMini();
         buildPlayer();
         buildSettings();
+        buildIntro();
         { int hm = Prefs.home(c); setMode(hm == 1 ? 7 : hm == 2 ? 5 : hm == 3 ? 2 : 0, null); }
+        if (!Prefs.introDone(c)) showIntroNow();
         setOnApplyWindowInsetsListener((v, ins) -> {
             insetTop = ins.getInsets(WindowInsets.Type.systemBars()).top;
             insetBottom = ins.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime()).bottom;
@@ -124,6 +133,14 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     void setInsets(int top, int bottom) { insetTop = top; insetBottom = bottom; applyInsets(); }
 
     void setHost(Host hh) { host = hh; }
+
+    private boolean tablet() { return ctx.getResources().getConfiguration().smallestScreenWidthDp >= 600; }
+
+    /** Content column width: full screen on phones, a centered 560dp column on tablets. */
+    private int contentWidth() {
+        if (!tablet()) return -1;
+        return Math.min(ctx.getResources().getDisplayMetrics().widthPixels, Ui.dp(560));
+    }
 
     private String versionName() {
         try { return ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionName; }
@@ -162,7 +179,9 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         searchRow.setPadding(Ui.dp(16), insetTop + Ui.dp(10), Ui.dp(16), Ui.dp(8));
         list.setPadding(0, 0, 0, Ui.dp(100) + insetBottom);
         ((LayoutParams) mini.getLayoutParams()).bottomMargin = Ui.dp(14) + insetBottom;
-        player.setPadding(Ui.dp(24), insetTop + Ui.dp(8), Ui.dp(24), Ui.dp(24) + insetBottom);
+        int side = tablet() && !twoPane ? Math.max(Ui.dp(24), (ctx.getResources().getDisplayMetrics().widthPixels - Ui.dp(560)) / 2) : Ui.dp(24);
+        player.setPadding(side, insetTop + Ui.dp(8), side, Ui.dp(24) + insetBottom);
+        if (introPage != null) introPage.setPadding(0, insetTop, 0, insetBottom);
         if (settingsPage != null) settingsPage.setPadding(Ui.dp(20), insetTop + Ui.dp(8), Ui.dp(20), Ui.dp(16) + insetBottom);
         mini.requestLayout();
     }
@@ -434,7 +453,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         albumBox.addView(alEmpty, new LinearLayout.LayoutParams(-1, -2));
         body.addView(albumBox, new LayoutParams(-1, -1));
         mainPage.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
-        addView(mainPage, new LayoutParams(-1, -1));
+        addView(mainPage, new LayoutParams(contentWidth(), -1, Gravity.CENTER_HORIZONTAL));
     }
 
     private void openSearch(boolean open) {
@@ -1897,6 +1916,153 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         return f;
     }
 
+    // ---------- first-run intro (same structure as the Recorder app) ----------
+    private static final int INTRO_PAGES = 4;
+
+    private View introPageView(int icon, String title, String body) {
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER);
+        col.setPadding(Ui.dp(24), 0, Ui.dp(24), Ui.dp(120));
+        FrameLayout tile = new FrameLayout(ctx);
+        tile.setBackground(round(Ui.dark ? 0x33FC4058 : 0x1AFC4058, 28));
+        IconView iv = new IconView(ctx, icon, Ui.ACCENT);
+        iv.pad = 0;
+        iv.setClickable(false);
+        FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(Ui.dp(84), Ui.dp(84));
+        ip.gravity = Gravity.CENTER;
+        tile.addView(iv, ip);
+        col.addView(tile, new LinearLayout.LayoutParams(Ui.dp(160), Ui.dp(160)));
+        TextView t = tv(28, Ui.text, true);
+        t.setSingleLine(false);
+        t.setText(title);
+        t.setGravity(Gravity.CENTER);
+        t.setTextAlignment(TEXT_ALIGNMENT_CENTER);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
+        tp.topMargin = Ui.dp(40);
+        col.addView(t, tp);
+        TextView b = tv(16, Ui.text2, false);
+        b.setSingleLine(false);
+        b.setGravity(Gravity.CENTER);
+        b.setTextAlignment(TEXT_ALIGNMENT_CENTER);
+        b.setLineSpacing(0, 1.35f);
+        b.setText(body);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
+        bp.topMargin = Ui.dp(16);
+        col.addView(b, bp);
+        return col;
+    }
+
+    private void buildIntro() {
+        introPage = new FrameLayout(ctx);
+        introPage.setBackgroundColor(Ui.bg);
+        introPage.setClickable(true);
+        introPage.setVisibility(GONE);
+        introPage.setElevation(Ui.dp(30));
+        FrameLayout center = new FrameLayout(ctx);
+        int cw = Math.min(ctx.getResources().getDisplayMetrics().widthPixels, Ui.dp(520));
+        introW = cw;
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(cw, -1);
+        cp.gravity = Gravity.CENTER_HORIZONTAL;
+        introPage.addView(center, cp);
+
+        introSv = new HorizontalScrollView(ctx);
+        introSv.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        int[] icons = {Ui.NOTE, Ui.PLAY, Ui.FOLDER, Ui.SELECT};
+        int[] titles = {R.string.intro_t1, R.string.intro_t2, R.string.intro_t3, R.string.intro_t4};
+        int[] bodies = {R.string.intro_b1, R.string.intro_b2, R.string.intro_b3, R.string.intro_b4};
+        for (int i = 0; i < INTRO_PAGES; i++) row.addView(introPageView(icons[i], Loc.s(titles[i]), Loc.s(bodies[i])), new LinearLayout.LayoutParams(cw, -1));
+        introSv.addView(row, new FrameLayout.LayoutParams(-2, -1));
+        center.addView(introSv, new FrameLayout.LayoutParams(-1, -1));
+        introSv.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP) introSnap.postDelayed(this::snapIntro, 120);
+            return false;
+        });
+
+        introSkip = tv(15, Ui.ACCENT, true);
+        introSkip.setText(Loc.s(R.string.intro_skip));
+        introSkip.setPadding(Ui.dp(20), Ui.dp(14), Ui.dp(20), Ui.dp(14));
+        introSkip.setOnClickListener(v -> finishIntro(false));
+        FrameLayout.LayoutParams sk = new FrameLayout.LayoutParams(-2, -2);
+        sk.gravity = Gravity.TOP | Gravity.END;
+        center.addView(introSkip, sk);
+
+        LinearLayout bottom = new LinearLayout(ctx);
+        bottom.setOrientation(LinearLayout.VERTICAL);
+        bottom.setPadding(Ui.dp(24), 0, Ui.dp(24), Ui.dp(18));
+        introDots = new LinearLayout(ctx);
+        introDots.setGravity(Gravity.CENTER);
+        for (int i = 0; i < INTRO_PAGES; i++) {
+            LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(Ui.dp(10), Ui.dp(10));
+            if (i > 0) dp.setMarginStart(Ui.dp(8));
+            introDots.addView(new View(ctx), dp);
+        }
+        bottom.addView(introDots, new LinearLayout.LayoutParams(-1, -2));
+        introGo = button("", true);
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-1, Ui.dp(52));
+        gp.topMargin = Ui.dp(18);
+        introGo.setOnClickListener(v -> {
+            if (introIdx < INTRO_PAGES - 1) { introIdx++; scrollIntro(true); updateIntroChrome(); }
+            else finishIntro(true);
+        });
+        bottom.addView(introGo, gp);
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-1, -2);
+        bp.gravity = Gravity.BOTTOM;
+        center.addView(bottom, bp);
+        addView(introPage, new LayoutParams(-1, -1));
+        updateIntroChrome();
+    }
+
+    private void scrollIntro(boolean smooth) {
+        int w = introW;
+        // In an RTL layout the row starts at the right edge: page 0 is at max scroll.
+        int x = Loc.rtl() ? (INTRO_PAGES - 1 - introIdx) * w : introIdx * w;
+        if (smooth) introSv.smoothScrollTo(x, 0); else introSv.scrollTo(x, 0);
+    }
+
+    private void snapIntro() {
+        int w = introW;
+        int pos = Math.round((float) introSv.getScrollX() / w);
+        introIdx = Math.max(0, Math.min(INTRO_PAGES - 1, Loc.rtl() ? INTRO_PAGES - 1 - pos : pos));
+        scrollIntro(true);
+        updateIntroChrome();
+    }
+
+    private void updateIntroChrome() {
+        for (int i = 0; i < introDots.getChildCount(); i++) {
+            View d = introDots.getChildAt(i);
+            boolean cur = i == introIdx;
+            d.setBackground(round(cur ? Ui.ACCENT : (Ui.dark ? 0x40FFFFFF : 0x33000000), 5));
+            LinearLayout.LayoutParams dp = (LinearLayout.LayoutParams) d.getLayoutParams();
+            dp.width = Ui.dp(cur ? 24 : 10);
+            d.setLayoutParams(dp);
+        }
+        introGo.setText(introIdx == INTRO_PAGES - 1 ? Loc.s(R.string.allow_start) : Loc.s(R.string.intro_next));
+        introSkip.setVisibility(introIdx == INTRO_PAGES - 1 ? INVISIBLE : VISIBLE);
+    }
+
+    void showIntroNow() {
+        if (introPage == null) return;
+        introIdx = Math.max(0, Math.min(INTRO_PAGES - 1, introStartPage));
+        introPage.setVisibility(VISIBLE);
+        introPage.setAlpha(1f);
+        updateIntroChrome();
+        introSv.post(() -> scrollIntro(false));
+    }
+
+    void setIntroPage(int i) { introStartPage = i; }
+
+    private void finishIntro(boolean askPermission) {
+        Prefs.sp(ctx).edit().putBoolean("introDone", true).apply();
+        introPage.animate().alpha(0f).setDuration(220).withEndAction(() -> {
+            introPage.setVisibility(GONE);
+            introPage.setAlpha(1f);
+        }).start();
+        if (askPermission && host != null) host.askPermission();
+    }
+
     // ---------- settings ----------
     private void buildSettings() {
         settingsPage = new LinearLayout(ctx);
@@ -2166,7 +2332,10 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         LinearLayout.LayoutParams abp = new LinearLayout.LayoutParams(-1, -2);
         abp.topMargin = Ui.dp(10);
         sc.addView(ab, abp);
-        addView(settingsPage, new LayoutParams(-1, -1));
+        LinearLayout.LayoutParams wsp = new LinearLayout.LayoutParams(-1, -2);
+        wsp.topMargin = Ui.dp(12);
+        sc.addView(actionRow(Loc.s(R.string.welcome_screen), Loc.s(R.string.welcome_screen_sub), () -> { openSettings(false); showIntroNow(); }), wsp);
+        addView(settingsPage, new LayoutParams(contentWidth(), -1, Gravity.CENTER_HORIZONTAL));
         }
 
     private interface IntPick { void pick(int i); }
@@ -2563,8 +2732,8 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         mini.addView(miniNext, np);
         mini.setOnClickListener(v -> openPlayer(true));
         mini.setVisibility(GONE);
-        LayoutParams lp = new LayoutParams(-1, Ui.dp(68));
-        lp.gravity = Gravity.BOTTOM;
+        LayoutParams lp = new LayoutParams(contentWidth(), Ui.dp(68));
+        lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
         lp.leftMargin = lp.rightMargin = Ui.dp(14);
         lp.bottomMargin = Ui.dp(14);
         addView(mini, lp);
@@ -2613,6 +2782,8 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
                 return true;
             }
         };
+        android.content.res.Configuration cfg = ctx.getResources().getConfiguration();
+        twoPane = cfg.smallestScreenWidthDp >= 600 && cfg.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         player.setOrientation(LinearLayout.VERTICAL);
         player.setBackgroundColor(Ui.bg);
         player.setClickable(true);
@@ -2697,14 +2868,17 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         lbp.setMargins(Ui.dp(6), Ui.dp(4), Ui.dp(6), Ui.dp(4));
         artHolder.addView(lyricsBox, lbp);
         bigArt.setOnClickListener(v -> toggleLyrics());
-        player.addView(artHolder, new LinearLayout.LayoutParams(-1, 0, 1f));
         artHolder.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
             int s = Math.min(r - l, b - t) - Ui.dp(16);
             s = Math.max(Ui.dp(120), s);
+            if (tablet()) s = Math.min(s, Ui.dp(420));
             if (bigArt.getLayoutParams().width != s) {
                 bigArt.getLayoutParams().width = s; bigArt.getLayoutParams().height = s; bigArt.requestLayout();
             }
         });
+
+        LinearLayout controls = new LinearLayout(ctx);
+        controls.setOrientation(LinearLayout.VERTICAL);
 
         pTitle = tv(24, Ui.text, true);
         pTitle.setEllipsize(TextUtils.TruncateAt.MARQUEE);
@@ -2734,7 +2908,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         hp2.setMarginStart(Ui.dp(-10));
         tr.addView(bHeart, hp2);
         tr.addView(tcol, new LinearLayout.LayoutParams(-1, -2));
-        player.addView(tr, new LinearLayout.LayoutParams(-1, -2));
+        controls.addView(tr, new LinearLayout.LayoutParams(-1, -2));
 
         seek = new SeekView(ctx);
         seek.cb = f -> {
@@ -2743,7 +2917,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         };
         LinearLayout.LayoutParams sk = new LinearLayout.LayoutParams(-1, Ui.dp(40));
         sk.topMargin = Ui.dp(18);
-        player.addView(seek, sk);
+        controls.addView(seek, sk);
         LinearLayout times = new LinearLayout(ctx);
         times.setPadding(Ui.dp(8), 0, Ui.dp(8), 0);
         tCur = tv(12.5f, sub(), false);
@@ -2778,7 +2952,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
             times.addView(sk10, skp);
         }
         times.addView(tTot, new LinearLayout.LayoutParams(0, -2, 1f));
-        player.addView(times, new LinearLayout.LayoutParams(-1, -2));
+        controls.addView(times, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout ctl = new LinearLayout(ctx);
         ctl.setGravity(Gravity.CENTER_VERTICAL);
@@ -2813,8 +2987,24 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         ctl.addView(bRepeat, new LinearLayout.LayoutParams(0, Ui.dp(52), 1f));
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, Ui.dp(80));
         cl.topMargin = Ui.dp(14);
-        player.addView(ctl, cl);
+        controls.addView(ctl, cl);
 
+        if (twoPane) {
+            // Tablet landscape: art pane beside the controls column.
+            LinearLayout panes = new LinearLayout(ctx);
+            panes.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout right = new LinearLayout(ctx);
+            right.setOrientation(LinearLayout.VERTICAL);
+            right.setGravity(Gravity.CENTER_VERTICAL);
+            right.setPaddingRelative(Ui.dp(28), 0, 0, 0);
+            right.addView(controls, new LinearLayout.LayoutParams(-1, -2));
+            panes.addView(artHolder, new LinearLayout.LayoutParams(0, -1, 1f));
+            panes.addView(right, new LinearLayout.LayoutParams(0, -1, 1f));
+            player.addView(panes, new LinearLayout.LayoutParams(-1, 0, 1f));
+        } else {
+            player.addView(artHolder, new LinearLayout.LayoutParams(-1, 0, 1f));
+            player.addView(controls, new LinearLayout.LayoutParams(-1, -2));
+        }
         addView(player, new LayoutParams(-1, -1));
     }
 
