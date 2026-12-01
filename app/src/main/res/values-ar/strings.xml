@@ -41,8 +41,8 @@
     <string name="edit_tags">"تعديل بيانات الملف"</string>
     <string name="file_info">"معلومات الملف"</string>
     <string name="playback_speed">"سرعة التشغيل"</string>
-    <string name="delete_from_queue">"حذف من قائمة التشغيل الحالية"</string>
-    <string name="add_to_playlist">"إضافة إلى قائمة تشغيل…"</string>
+    <string name="delete_from_queue">"إزالة من القائمة الحالية."</string>
+    <string name="add_to_playlist">"إضافة إلى قائمة تشغيل"</string>
     <string name="remove_from_favorites">"إزالة من المفضلة"</string>
     <string name="add_to_favorites">"إضافة إلى المفضلة"</string>
     <string name="removed_from_queue">"حُذفت من قائمة التشغيل الحالية"</string>

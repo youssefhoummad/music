@@ -77,6 +77,7 @@ class PreviewTest {
         cv.drawRect(0f, 0f, 300f, 300f, pt); pt.shader = null; pt.color = 0xFFC49A6C.toInt(); cv.drawCircle(110f, 120f, 70f, pt)
         v.showPlayerNow(); v.previewArt(bm); light.snapshot(fx(v))
     }
+    @Test fun pLongMenu() { val v = screen(); v.showPlayerNow(); light.snapshot(fx(v.previewBox(11))) }
     @Test fun pMenu() { val v = screen(); v.showPlayerNow(); light.snapshot(fx(v.previewBox(5))) }
     @Test fun pLyrics() { val v = screen(); v.showPlayerNow(); v.showLyricsNow("اللهم اجعل القرآن ربيع قلوبنا\nونور صدورنا\nوجلاء أحزاننا\nوذهاب همومنا\n\nاللهم ذكّرنا منه ما نسينا\nوعلّمنا منه ما جهلنا"); light.snapshot(fx(v)) }
     @Test fun pEq() { val v = screen(); light.snapshot(fx(v.previewBox(9))) }

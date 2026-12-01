@@ -47,8 +47,8 @@ Long-press a song in \"All\", then choose \"Add to playlist\"."</string>
     <string name="edit_tags">"Edit file info"</string>
     <string name="file_info">"File details"</string>
     <string name="playback_speed">"Playback speed"</string>
-    <string name="delete_from_queue">"Remove from queue"</string>
-    <string name="add_to_playlist">"Add to playlist…"</string>
+    <string name="delete_from_queue">"Remove from current playlist"</string>
+    <string name="add_to_playlist">"Add to playlist"</string>
     <string name="remove_from_favorites">"Remove from favorites"</string>
     <string name="add_to_favorites">"Add to favorites"</string>
     <string name="removed_from_queue">"Removed from the queue"</string>

@@ -1227,8 +1227,10 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
 
     private void showMenu(String[] labels, Runnable[] acts, boolean[] danger, int defIcon) {
         final android.widget.PopupWindow[] ref = new android.widget.PopupWindow[1];
-        showPopup(menuBox(labels, acts, danger, ref, defIcon), Ui.dp(240), Ui.dp(16) + Ui.dp(48) * labels.length, ref);
+        showPopup(menuBox(labels, acts, danger, ref, defIcon), menuWidth(), Ui.dp(16) + Ui.dp(52) * labels.length, ref);
     }
+
+    private int menuWidth() { return Math.min(Ui.dp(300), ctx.getResources().getDisplayMetrics().widthPixels - Ui.dp(24)); }
 
     private void showPopup(LinearLayout box, int w, int hh, android.widget.PopupWindow[] ref) {
         final android.widget.PopupWindow pw = new android.widget.PopupWindow(box, w, -2, true);
@@ -1274,7 +1276,11 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         }
         TextView t = tv(15.5f, color, false);
         t.setText(label);
+        t.setSingleLine(false);
+        t.setMaxLines(2);
+        t.setPadding(0, Ui.dp(6), 0, Ui.dp(6));
         t.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(Ui.dp(48));
         row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
         return row;
     }
@@ -1291,7 +1297,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
             int ic = menuIcon(labels[i]);
             LinearLayout row = menuRow(ic >= 0 ? ic : defIcon, labels[i], danger != null && danger[i] ? 0xFFE5484D : Ui.text);
             row.setOnClickListener(v -> { if (ref != null && ref[0] != null) ref[0].dismiss(); acts[k].run(); });
-            box.addView(row, new LinearLayout.LayoutParams(-1, Ui.dp(48)));
+            box.addView(row, new LinearLayout.LayoutParams(-1, -2));
         }
         return box;
     }
@@ -1791,7 +1797,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
                 if (ref != null && ref[0] != null) ref[0].dismiss();
                 resort();
             });
-            box.addView(row, new LinearLayout.LayoutParams(-1, Ui.dp(48)));
+            box.addView(row, new LinearLayout.LayoutParams(-1, -2));
         }
         TextView hint = tv(12, Ui.text2, false);
         hint.setText(Loc.s(R.string.sort_hint));
@@ -1904,6 +1910,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     View previewBox(int kind) {
         LinearLayout b = kind == 1 ? buildTimerBox() : kind == 2 ? buildAddBox(new ArrayList<>(java.util.Collections.singletonList(1L)), false)
                 : kind == 5 ? menuBox(new String[]{Loc.s(R.string.edit_tags), Loc.s(R.string.file_info), Loc.s(R.string.playback_speed), Loc.s(R.string.delete_from_queue), Loc.s(R.string.add_to_playlist), Loc.s(R.string.add_to_favorites)}, new Runnable[]{() -> {}, () -> {}, () -> {}, () -> {}, () -> {}, () -> {}}, null, null)
+                : kind == 11 ? menuBox(new String[]{Loc.s(R.string.edit_tags), Loc.s(R.string.file_info), Loc.s(R.string.playback_speed), Loc.s(R.string.delete_from_queue), Loc.s(R.string.add_to_playlist), Loc.s(R.string.add_to_favorites)}, new Runnable[]{() -> {}, () -> {}, () -> {}, () -> {}, () -> {}, () -> {}}, null, null)
                 : kind == 9 ? previewEqBox()
                 : kind == 10 ? buildSpeedBox()
                 : kind == 8 ? buildInfoBox(PlayerService.current(), previewFileInfo(), null)
@@ -1914,7 +1921,8 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         FrameLayout f = new FrameLayout(ctx);
         f.setBackgroundColor(Ui.dark ? 0xFF050507 : 0xFFB8B4B4);
         f.setPadding(Ui.dp(20), Ui.dp(60), Ui.dp(20), Ui.dp(60));
-        f.addView(b, new FrameLayout.LayoutParams(-1, -2));
+        if (kind == 11) { b.setBackground(round(Ui.surface, 18)); f.addView(b, new FrameLayout.LayoutParams(menuWidth(), -2, Gravity.TOP | Gravity.START)); }
+        else f.addView(b, new FrameLayout.LayoutParams(-1, -2));
         return f;
     }
 

@@ -50,6 +50,7 @@ open class I18nBase(lang: String, dir: LayoutDirection, w: Int, h: Int, private 
     @Test fun sortMenu() = snap("sort") { v -> v.previewBox(99) }
     @Test fun infoDialog() = snap("info") { v -> v.previewBox(8) }
     @Test fun trackMenu() = snap("menu") { v -> v.previewBox(3) }
+    @Test fun longMenu() = snap("longmenu") { v -> v.showPlayerNow(); v.previewBox(11) }
     @Test fun intro() = snap("intro1") { v -> v.setIntroPage(0); v.showIntroNow(); v }
     @Test fun introLast() = snap("intro4") { v -> v.setIntroPage(3); v.showIntroNow(); v }
 
