@@ -10,3 +10,4 @@ android {
      res.srcDirs = ['../../app/src/main/res']
      manifest.srcFile '../../app/src/main/AndroidManifest.xml' } }
 }
+tasks.withType(Test).configureEach { maxHeapSize = '600m'; maxParallelForks = 1 }

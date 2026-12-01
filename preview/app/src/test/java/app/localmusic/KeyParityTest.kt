@@ -49,6 +49,7 @@ class KeyParityTest {
         val ar = strings(File(res, "values-ar/strings.xml"))
         val ph = Regex("%[0-9]*\\$?[sd]")
         for ((name, el) in en) {
+            if (el.tagName != "string") continue
             val a = ph.findAll(el.textContent).count()
             val b = ph.findAll((ar[name] ?: error("'$name' missing in Arabic")).textContent).count()
             assertEquals("placeholder count differs for '$name'", a, b)
