@@ -26,7 +26,7 @@ final class TagIo {
     static Info read(Context c, Track t) {
         Info i = new Info();
         i.title = t.title;
-        i.artist = t.artist.equals("فنان غير معروف") ? "" : t.artist;
+        i.artist = t.artist.equals(Loc.s(R.string.unknown_artist)) ? "" : t.artist;
         i.year = t.year > 0 ? String.valueOf(t.year) : "";
         try (android.os.ParcelFileDescriptor pfd = c.getContentResolver().openFileDescriptor(t.uri, "r");
              FileInputStream fin = new FileInputStream(pfd.getFileDescriptor());
@@ -95,7 +95,7 @@ final class TagIo {
                     } else Meta.write(backup, o, kind, n);
                 }
                 String chk = readTitleFile(tmp, kind);
-                if (chk == null || !chk.equals(n.title.trim())) return "تعذر حفظ التعديلات، ولم يتغير الملف.";
+                if (chk == null || !chk.equals(n.title.trim())) return Loc.s(R.string.save_failed_unchanged);
                 boolean ok;
                 try {
                     try (InputStream in = new FileInputStream(tmp); OutputStream out = cr.openOutputStream(t.uri, "wt")) { pipe(in, out); }
@@ -106,12 +106,12 @@ final class TagIo {
                 } catch (Exception e) { ok = false; }
                 if (!ok) {
                     try (OutputStream out = cr.openOutputStream(t.uri, "wt"); FileInputStream in = new FileInputStream(backup)) { pipe(in, out); } catch (Exception ignored) {}
-                    return "تعذر حفظ التعديلات، وأُعيد الملف كما كان.";
+                    return Loc.s(R.string.save_failed_restored);
                 }
             } catch (Exception e) {
-                return "تعذر حفظ التعديلات.";
+                return Loc.s(R.string.save_failed);
             } catch (OutOfMemoryError e) {
-                return "الملف كبير جداً لتعديله.";
+                return Loc.s(R.string.file_too_big);
             } finally {
                 if (backup != null) backup.delete();
                 if (tmp != null) tmp.delete();
@@ -124,7 +124,7 @@ final class TagIo {
             if (!n.year.trim().isEmpty()) { try { v.put(MediaStore.Audio.Media.YEAR, Integer.parseInt(n.year.trim())); } catch (Exception ignored) {} }
             cr.update(t.uri, v, null, null);
         } catch (Exception e) {
-            if (!inFile) return "تعذر حفظ التعديلات.";
+            if (!inFile) return Loc.s(R.string.save_failed);
         }
         if (inFile) {
             ArtLoader.fresh.add(t.id);

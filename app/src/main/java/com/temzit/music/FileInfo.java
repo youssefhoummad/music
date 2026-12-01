@@ -27,8 +27,8 @@ final class FileInfo {
 
     static String sizeText(long b) {
         if (b <= 0) return "-";
-        if (b >= 1024L * 1024) return String.format(Locale.ENGLISH, "%.2f ميغابايت", b / 1048576.0);
-        return String.format(Locale.ENGLISH, "%d كيلوبايت", Math.max(1, b / 1024));
+        if (b >= 1024L * 1024) return Loc.f(R.string.size_mb, String.format(Locale.ENGLISH, "%.2f", b / 1048576.0));
+        return Loc.f(R.string.size_kb, String.valueOf(Math.max(1, b / 1024)));
     }
 
     static FileInfo load(Context c, Track t) {
@@ -78,8 +78,8 @@ final class FileInfo {
                     }
                 }
                 if (disc > 0) f.disc = String.valueOf(disc);
-                f.inLib = "نعم";
-            } else f.inLib = "لا";
+                f.inLib = Loc.s(R.string.yes);
+            } else f.inLib = Loc.s(R.string.no);
         } catch (Exception ignored) {}
         MediaExtractor ex = new MediaExtractor();
         try {
@@ -95,7 +95,7 @@ final class FileInfo {
         } catch (Exception ignored) {
         } finally { try { ex.release(); } catch (Exception ignored) {} }
         if (bps <= 0 && bytes > 0 && t.duration > 0) bps = bytes * 8000L / t.duration;
-        if (bps > 0) f.bitrate = Math.round(bps / 1000.0) + " كيلوبت/ث";
+        if (bps > 0) f.bitrate = Loc.f(R.string.bitrate_fmt, String.valueOf(Math.round(bps / 1000.0)));
         return f;
     }
 }

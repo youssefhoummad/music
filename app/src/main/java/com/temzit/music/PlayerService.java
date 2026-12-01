@@ -185,11 +185,12 @@ public class PlayerService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        Loc.set(this);
         inst = this;
         Stats.load(this);
         speed = 1f;
         am = (AudioManager) getSystemService(AUDIO_SERVICE);
-        NotificationChannel ch = new NotificationChannel(CHANNEL, "التشغيل", NotificationManager.IMPORTANCE_LOW);
+        NotificationChannel ch = new NotificationChannel(CHANNEL, Loc.s(R.string.playback), NotificationManager.IMPORTANCE_LOW);
         ch.setShowBadge(false);
         getSystemService(NotificationManager.class).createNotificationChannel(ch);
         session = new MediaSession(this, "LocalMusic");
@@ -549,9 +550,9 @@ public class PlayerService extends Service {
                 .setOnlyAlertOnce(true).setShowWhen(false)
                 .setColor(0xFFFC4058)
                 .setDeleteIntent(act(A_STOP, 4))
-                .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithBitmap(Ui.iconBitmap(Ui.PREV, 96, 0xFF000000)), "السابق", act(A_PREV, 1)).build())
-                .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithBitmap(Ui.iconBitmap(playing ? Ui.PAUSE : Ui.PLAY, 96, 0xFF000000)), playing ? "إيقاف مؤقت" : "تشغيل", act(A_TOGGLE, 2)).build())
-                .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithBitmap(Ui.iconBitmap(Ui.NEXT, 96, 0xFF000000)), "التالي", act(A_NEXT, 3)).build())
+                .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithBitmap(Ui.iconBitmap(Ui.PREV, 96, 0xFF000000)), Loc.s(R.string.previous), act(A_PREV, 1)).build())
+                .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithBitmap(Ui.iconBitmap(playing ? Ui.PAUSE : Ui.PLAY, 96, 0xFF000000)), playing ? Loc.s(R.string.pause) : Loc.s(R.string.play), act(A_TOGGLE, 2)).build())
+                .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithBitmap(Ui.iconBitmap(Ui.NEXT, 96, 0xFF000000)), Loc.s(R.string.next), act(A_NEXT, 3)).build())
                 .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0, 1, 2));
         if (art != null) b.setLargeIcon(art);
         Notification n = b.build();

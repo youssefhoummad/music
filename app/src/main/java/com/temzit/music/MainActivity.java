@@ -2,7 +2,9 @@ package com.temzit.music;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
@@ -24,8 +26,16 @@ public class MainActivity extends Activity implements MusicScreen.Host {
     private boolean askedOnce = false;
     private int loadGen = 0;
 
+    @Override protected void attachBaseContext(Context base) {
+        super.attachBaseContext(Loc.wrap(base));
+    }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Loc.set(this);
+        // Phones stay portrait; tablets (smallest width 600dp+) may rotate.
+        if (getResources().getConfiguration().smallestScreenWidthDp < 600)
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         getWindow().setDecorFitsSystemWindows(false);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
@@ -62,14 +72,14 @@ public class MainActivity extends Activity implements MusicScreen.Host {
         if (Intent.ACTION_VIEW.equals(i.getAction()) && i.getData() != null) {
             Uri u = i.getData();
             i.setAction(null);
-            String name = "ملف صوتي";
+            String name = Loc.s(R.string.audio_file);
             try (Cursor q = getContentResolver().query(u, null, null, null, null)) {
                 if (q != null && q.moveToFirst()) {
                     int ix = q.getColumnIndex(OpenableColumns.DISPLAY_NAME);
                     if (ix >= 0 && q.getString(ix) != null) name = q.getString(ix).replaceFirst("\\.[^.]+$", "");
                 }
             } catch (Exception ignored) {}
-            Track t = new Track(Math.abs(u.hashCode()), name, "ملف خارجي", "", 0, u, 0);
+            Track t = new Track(Math.abs(u.hashCode()), name, Loc.s(R.string.external_file), "", 0, u, 0);
             PlayerService.start(this, new ArrayList<>(Collections.singletonList(t)), 0);
         }
     }
@@ -191,6 +201,12 @@ public class MainActivity extends Activity implements MusicScreen.Host {
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("*/*");
         try { startActivityForResult(i, 24); } catch (Exception e) { docCb = null; }
+    }
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // Tablets rotate: rebuild the UI so phone/tablet and portrait/landscape layouts re-resolve.
+        if (!isFinishing()) recreate();
     }
 
     @Override public void recreateUi() { recreate(); }

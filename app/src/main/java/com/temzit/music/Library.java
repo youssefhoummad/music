@@ -51,8 +51,8 @@ final class Library {
                 String title = q.getString(1);
                 String artist = q.getString(2);
                 String album = q.getString(3);
-                if (title == null || title.trim().isEmpty()) title = "بدون عنوان";
-                if (artist == null || artist.equals("<unknown>")) artist = "فنان غير معروف";
+                if (title == null || title.trim().isEmpty()) title = Loc.s(R.string.untitled);
+                if (artist == null || artist.equals("<unknown>")) artist = Loc.s(R.string.unknown_artist);
                 if (album == null || album.equals("<unknown>")) album = "";
                 Track tr = new Track(id, title.trim(), artist.trim(), album.trim(), q.getLong(4),
                         ContentUris.withAppendedId(base, id), q.getLong(5));

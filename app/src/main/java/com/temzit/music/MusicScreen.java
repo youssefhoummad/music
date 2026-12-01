@@ -126,6 +126,11 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
 
     void setHost(Host hh) { host = hh; }
 
+    private String versionName() {
+        try { return ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionName; }
+        catch (Exception e) { return ""; }
+    }
+
     // ---------- helpers ----------
     private TextView tv(float sp, int color, boolean bold) {
         TextView t = new TextView(ctx);
@@ -178,7 +183,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(LinearLayout.VERTICAL);
         titleTv = tv(30, Ui.text, true);
-        titleTv.setText("الموسيقى");
+        titleTv.setText(Loc.s(R.string.header_title));
         countTv = tv(13.5f, Ui.text2, false);
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
         cp.topMargin = Ui.dp(6);
@@ -186,7 +191,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         col.addView(countTv, cp);
         backBtn = new IconView(ctx, Ui.BACK, Ui.text);
         backBtn.pad = 0.24f;
-        backBtn.setContentDescription("رجوع");
+        backBtn.setContentDescription(Loc.s(R.string.back));
         backBtn.setVisibility(GONE);
         backBtn.setOnClickListener(v -> setMode(mode == 6 ? 5 : mode == 8 ? 7 : 2, null));
         header.addView(backBtn, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(48)));
@@ -194,22 +199,22 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         moreBtn = new IconView(ctx, Ui.MORE, Ui.text);
         moreBtn.pad = 0.26f;
         moreBtn.setVisibility(GONE);
-        moreBtn.setContentDescription("المزيد");
+        moreBtn.setContentDescription(Loc.s(R.string.more));
         moreBtn.setOnClickListener(v -> { if (mode == 4) showQueueMenu(v); else showPlaylistMenu(v, curPl); });
         header.addView(moreBtn, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(48)));
         searchBtn = new IconView(ctx, Ui.SEARCH, Ui.text);
         searchBtn.pad = 0.26f;
-        searchBtn.setContentDescription("بحث");
+        searchBtn.setContentDescription(Loc.s(R.string.search));
         searchBtn.setOnClickListener(v -> openSearch(true));
         header.addView(searchBtn, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(48)));
         sortBtn = new IconView(ctx, Ui.SORT, Ui.text);
         sortBtn.pad = 0.26f;
-        sortBtn.setContentDescription("ترتيب");
+        sortBtn.setContentDescription(Loc.s(R.string.sort));
         sortBtn.setOnClickListener(v -> showSortDialog());
         header.addView(sortBtn, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(48)));
         setBtn = new IconView(ctx, Ui.SETTINGS, Ui.text);
         setBtn.pad = 0.26f;
-        setBtn.setContentDescription("الإعدادات");
+        setBtn.setContentDescription(Loc.s(R.string.settings));
         setBtn.setOnClickListener(v -> openSettings(true));
         header.addView(setBtn, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(48)));
         mainPage.addView(header, new LinearLayout.LayoutParams(-1, -2));
@@ -223,7 +228,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         box.setBackground(round(Ui.card, 24));
         box.setPadding(Ui.dp(16), 0, Ui.dp(4), 0);
         searchEt = new EditText(ctx);
-        searchEt.setHint("ابحث عن أغنية أو فنان");
+        searchEt.setHint(Loc.s(R.string.search_hint));
         searchEt.setHintTextColor(Ui.text2);
         searchEt.setTextColor(Ui.text);
         searchEt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
@@ -238,7 +243,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         });
         box.addView(searchEt, new LinearLayout.LayoutParams(0, Ui.dp(48), 1f));
         IconView close = new IconView(ctx, Ui.CLOSE, Ui.text2);
-        close.setContentDescription("إغلاق البحث");
+        close.setContentDescription(Loc.s(R.string.close_search));
         close.setOnClickListener(v -> openSearch(false));
         box.addView(close, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
         searchRow.addView(box, new LinearLayout.LayoutParams(-1, Ui.dp(48)));
@@ -246,7 +251,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
 
         chipsRow = new LinearLayout(ctx);
         chipsRow.setPadding(Ui.dp(20), Ui.dp(4), Ui.dp(20), Ui.dp(8));
-        String[] cn = {"الكل", "المفضلة", "قوائم التشغيل", "الألبومات", "الفنانون", "القائمة الحالية", "الأخيرة", "الأكثر استماعاً"};
+        String[] cn = {Loc.s(R.string.tab_all), Loc.s(R.string.tab_favorites), Loc.s(R.string.tab_playlists), Loc.s(R.string.tab_albums), Loc.s(R.string.tab_artists), Loc.s(R.string.tab_queue), Loc.s(R.string.tab_recent), Loc.s(R.string.tab_most_played)};
         final int[] cm = {0, 1, 2, 5, 7, 4, 9, 10};
         for (int i = 0; i < 8; i++) {
             final int k = i;
@@ -270,9 +275,9 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         actionsRow = new LinearLayout(ctx);
         actionsRow.setPadding(Ui.dp(20), Ui.dp(4), Ui.dp(20), Ui.dp(8));
         actionsRow.setVisibility(GONE);
-        TextView playAll = button("تشغيل", true);
+        TextView playAll = button(Loc.s(R.string.play), true);
         playAll.setOnClickListener(v -> playCurrent(false));
-        TextView shuf = button("عشوائي", false);
+        TextView shuf = button(Loc.s(R.string.shuffle_play), false);
         shuf.setOnClickListener(v -> playCurrent(true));
         actionsRow.addView(playAll, new LinearLayout.LayoutParams(0, Ui.dp(44), 1f));
         LinearLayout.LayoutParams shp = new LinearLayout.LayoutParams(0, Ui.dp(44), 1f);
@@ -284,33 +289,33 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         selBar.setGravity(Gravity.CENTER_VERTICAL);
         selBar.setVisibility(GONE);
         IconView selClose = new IconView(ctx, Ui.CLOSE, Ui.text);
-        selClose.setContentDescription("إلغاء التحديد");
+        selClose.setContentDescription(Loc.s(R.string.cancel_selection));
         selClose.setOnClickListener(v -> exitSelect());
         selBar.addView(selClose, new LinearLayout.LayoutParams(Ui.dp(48), Ui.dp(48)));
         selCount = tv(16, Ui.text, true);
         selBar.addView(selCount, new LinearLayout.LayoutParams(0, -2, 1f));
         TextView selAll = tv(14, Ui.ACCENT, true);
-        selAll.setText("الكل");
+        selAll.setText(Loc.s(R.string.tab_all));
         selAll.setGravity(Gravity.CENTER);
         selAll.setOnClickListener(v -> { for (Track t : shown) selected.add(t.id); updateSel(); adapter.notifyDataSetChanged(); });
         selBar.addView(selAll, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(48)));
         selHeart = new IconView(ctx, Ui.HEART, Ui.text);
-        selHeart.setContentDescription("المفضلة");
+        selHeart.setContentDescription(Loc.s(R.string.tab_favorites));
         selHeart.setOnClickListener(v -> favSelected());
         selBar.addView(selHeart, new LinearLayout.LayoutParams(Ui.dp(46), Ui.dp(48)));
         IconView selAdd = new IconView(ctx, Ui.PLAYLIST_ADD, Ui.text);
-        selAdd.setContentDescription("إضافة إلى قائمة تشغيل");
+        selAdd.setContentDescription(Loc.s(R.string.add_to_playlist_short));
         selAdd.setOnClickListener(v -> showAddToPlaylist(new ArrayList<>(selected), true));
         selBar.addView(selAdd, new LinearLayout.LayoutParams(Ui.dp(46), Ui.dp(48)));
         IconView selQ = new IconView(ctx, Ui.QUEUE, Ui.text);
-        selQ.setContentDescription("إضافة إلى قائمة التشغيل الحالية");
+        selQ.setContentDescription(Loc.s(R.string.add_to_queue));
         selQ.setOnClickListener(v -> { addToQueue(tracksOf(new ArrayList<>(selected))); exitSelect(); });
         selBar.addView(selQ, new LinearLayout.LayoutParams(Ui.dp(46), Ui.dp(48)));
         selRemove = new IconView(ctx, Ui.TRASH, Ui.text);
-        selRemove.setContentDescription("إزالة من القائمة");
+        selRemove.setContentDescription(Loc.s(R.string.remove_from_list));
         selRemove.setOnClickListener(v -> {
             if (mode == 4) {
-                if (!PlayerService.removeFromQueue(tracksOf(new ArrayList<>(selected)))) toast("لا يمكن إزالة الأغنية التي تُشغَّل الآن");
+                if (!PlayerService.removeFromQueue(tracksOf(new ArrayList<>(selected)))) toast(Loc.s(R.string.cant_remove_current));
             } else if (curPl != null) { Store.removeFrom(curPl, new ArrayList<>(selected)); }
             exitSelect(); applyFilter();
         });
@@ -378,11 +383,11 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         plus.setClickable(false);
         newRow.addView(plus, new LinearLayout.LayoutParams(Ui.dp(32), Ui.dp(32)));
         TextView nt = tv(16, Ui.ACCENT, true);
-        nt.setText("قائمة تشغيل جديدة");
+        nt.setText(Loc.s(R.string.new_playlist));
         LinearLayout.LayoutParams ntp = new LinearLayout.LayoutParams(0, -2, 1f);
         ntp.setMarginStart(Ui.dp(10));
         newRow.addView(nt, ntp);
-        newRow.setOnClickListener(v -> askName("قائمة تشغيل جديدة", "", "إنشاء", name -> { Store.create(name); plAdapter.notifyDataSetChanged(); updateCount(); }));
+        newRow.setOnClickListener(v -> askName(Loc.s(R.string.new_playlist), "", Loc.s(R.string.create), name -> { Store.create(name); plAdapter.notifyDataSetChanged(); updateCount(); }));
         LinearLayout.LayoutParams nrp = new LinearLayout.LayoutParams(-1, Ui.dp(56));
         nrp.setMargins(Ui.dp(20), Ui.dp(6), Ui.dp(20), Ui.dp(6));
         plBox.addView(newRow, nrp);
@@ -402,7 +407,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         plEmpty.setSingleLine(false);
         plEmpty.setTextAlignment(TEXT_ALIGNMENT_CENTER);
         plEmpty.setGravity(Gravity.CENTER);
-        plEmpty.setText("لا توجد قوائم تشغيل بعد.\nأنشئ قائمة، ثم أضف إليها الأغاني بالضغط المطول على أي أغنية.");
+        plEmpty.setText(Loc.s(R.string.empty_playlists));
         plEmpty.setPadding(Ui.dp(40), Ui.dp(30), Ui.dp(40), 0);
         plList.setEmptyView(plEmpty);
         plBox.addView(plEmpty, new LinearLayout.LayoutParams(-1, -2));
@@ -424,7 +429,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         alEmpty.setSingleLine(false);
         alEmpty.setTextAlignment(TEXT_ALIGNMENT_CENTER);
         alEmpty.setGravity(Gravity.CENTER);
-        alEmpty.setText("لا توجد ألبومات.");
+        alEmpty.setText(Loc.s(R.string.empty_albums));
         alEmpty.setPadding(Ui.dp(40), Ui.dp(30), Ui.dp(40), 0);
         albumList.setEmptyView(alEmpty);
         albumBox.addView(alEmpty, new LinearLayout.LayoutParams(-1, -2));
@@ -510,12 +515,12 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         updateCount();
         if (mode == 2 || mode == 5 || mode == 7 || all.isEmpty()) { if (mode == 2 || mode == 5 || mode == 7) emptyBox.setVisibility(GONE); return; }
         if (shown.isEmpty()) {
-            String msg = !q.isEmpty() ? "لا توجد نتائج مطابقة"
-                    : mode == 1 ? "لم تضف أي أغنية إلى المفضلة بعد.\nاضغط مطولاً على أغنية ثم اختر «إضافة إلى المفضلة»."
-                    : mode == 9 ? "لم تُشغَّل أي أغنية بعد.\nستظهر هنا آخر الأغاني التي استمعت إليها."
-                    : mode == 10 ? "ستظهر هنا الأغاني التي تستمع إليها أكثر\nبعد أن تشغّل بعضها."
-                    : mode == 4 ? "لا توجد قائمة تشغيل حالية.\nشغّل أغنية، أو اضغط مطولاً على أغنية ثم اختر «إضافة إلى قائمة التشغيل الحالية»."
-                    : "هذه القائمة فارغة.\nاضغط مطولاً على أغنية في «الكل» ثم اختر «إضافة إلى قائمة تشغيل».";
+            String msg = !q.isEmpty() ? Loc.s(R.string.empty_search)
+                    : mode == 1 ? Loc.s(R.string.empty_favorites)
+                    : mode == 9 ? Loc.s(R.string.empty_recent)
+                    : mode == 10 ? Loc.s(R.string.empty_most_played)
+                    : mode == 4 ? Loc.s(R.string.empty_queue)
+                    : Loc.s(R.string.empty_playlist);
             showEmpty(msg, null, null);
         } else emptyBox.setVisibility(GONE);
     }
@@ -523,11 +528,11 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     private void updateCount() {
         if (mode == 0) countTv.setText(countText(all.size()));
         else if (mode == 1) countTv.setText(countText(base().size()));
-        else if (mode == 7) countTv.setText(artists.isEmpty() ? "لا يوجد فنانون" : artists.size() == 1 ? "فنان واحد" : artists.size() == 2 ? "فنانان" : artists.size() + (artists.size() <= 10 ? " فنانين" : " فنان"));
-        else if (mode == 5) countTv.setText(albums.isEmpty() ? "لا توجد ألبومات" : albums.size() == 1 ? "ألبوم واحد" : albums.size() == 2 ? "ألبومان" : albums.size() + (albums.size() <= 10 ? " ألبومات" : " ألبوم"));
-        else if (mode == 2) countTv.setText(Store.lists.isEmpty() ? "لا توجد قوائم" : Store.lists.size() == 1 ? "قائمة واحدة" : Store.lists.size() == 2 ? "قائمتان" : Store.lists.size() + (Store.lists.size() <= 10 ? " قوائم" : " قائمة"));
+        else if (mode == 7) countTv.setText(Loc.plural(R.plurals.n_artists, R.string.artists_zero, artists.size()));
+        else if (mode == 5) countTv.setText(Loc.plural(R.plurals.n_albums, R.string.albums_zero, albums.size()));
+        else if (mode == 2) countTv.setText(Loc.plural(R.plurals.n_playlists, R.string.playlists_zero, Store.lists.size()));
         else countTv.setText(countText(base().size()));
-        if (selectMode) selCount.setText(selected.size() + " محدد");
+        if (selectMode) selCount.setText(Loc.f(R.string.selected_count, selected.size()));
     }
 
     void setMode(int m, Store.Playlist pl) { setMode(m, pl, null); }
@@ -548,7 +553,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         backBtn.setVisibility(detail ? VISIBLE : GONE);
         moreBtn.setVisibility(m == 3 ? VISIBLE : GONE);
         moreBtn.set(m == 4 ? Ui.CLEAR_LIST : Ui.PENCIL, Ui.text);
-        moreBtn.setContentDescription(m == 4 ? "مسح الأغاني التالية" : "تعديل القائمة");
+        moreBtn.setContentDescription(m == 4 ? Loc.s(R.string.clear_upcoming) : Loc.s(R.string.edit_list));
         searchBtn.setVisibility(idx ? GONE : VISIBLE);
         sortBtn.setVisibility(detail || idx || m == 4 || m >= 9 ? GONE : VISIBLE);
         if (m == 4) { moreBtn.setVisibility(VISIBLE); }
@@ -556,7 +561,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         list.setVisibility(idx ? GONE : VISIBLE);
         plBox.setVisibility(m == 2 ? VISIBLE : GONE);
         albumBox.setVisibility(m == 5 || m == 7 ? VISIBLE : GONE);
-        titleTv.setText(m == 3 && pl != null ? pl.name : (m == 6 || m == 8) && curAlbum != null ? curAlbum.name : "الموسيقى");
+        titleTv.setText(m == 3 && pl != null ? pl.name : (m == 6 || m == 8) && curAlbum != null ? curAlbum.name : Loc.s(R.string.header_title));
         plAdapter.notifyDataSetChanged();
         albumAdapter.notifyDataSetChanged();
         layoutBars();
@@ -610,7 +615,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     }
 
     private void updateSel() {
-        selCount.setText(selected.size() + " محدد");
+        selCount.setText(Loc.f(R.string.selected_count, selected.size()));
         boolean allFav = true;
         for (long id : selected) if (!Store.isFav(id)) { allFav = false; break; }
         selHeart.set(allFav ? Ui.HEART_FILL : Ui.HEART, allFav ? Ui.ACCENT : Ui.text);
@@ -621,7 +626,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         for (long id : selected) if (!Store.isFav(id)) { allFav = false; break; }
         if (allFav) Store.favs.removeAll(selected); else Store.favs.addAll(selected);
         Store.save();
-        toast(allFav ? "أزيلت من المفضلة" : "أضيفت إلى المفضلة");
+        toast(allFav ? Loc.s(R.string.removed_from_favorites) : Loc.s(R.string.added_to_favorites));
         exitSelect();
         applyFilter();
         refresh();
@@ -634,20 +639,20 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         final Track t = PlayerService.current();
         if (t == null) return;
         final boolean fav = Store.isFav(t.id);
-        showMenu(new String[]{"تعديل بيانات الملف", "معلومات الملف", PlayerService.speed == 1f ? "سرعة التشغيل" : "سرعة التشغيل (" + speedText(PlayerService.speed) + ")", "حذف من قائمة التشغيل الحالية", "إضافة إلى قائمة تشغيل…", fav ? "إزالة من المفضلة" : "إضافة إلى المفضلة"},
+        showMenu(new String[]{Loc.s(R.string.edit_tags), Loc.s(R.string.file_info), PlayerService.speed == 1f ? Loc.s(R.string.playback_speed) : Loc.f(R.string.speed_with, speedText(PlayerService.speed)), Loc.s(R.string.delete_from_queue), Loc.s(R.string.add_to_playlist), fav ? Loc.s(R.string.remove_from_favorites) : Loc.s(R.string.add_to_favorites)},
                 new Runnable[]{
                         () -> showEditTags(t),
                         () -> showFileInfo(t),
                         () -> showSpeedDialog(),
                         () -> {
                             PlayerService.removeCurrent();
-                            toast("حُذفت من قائمة التشغيل الحالية");
+                            toast(Loc.s(R.string.removed_from_queue));
                             if (PlayerService.current() == null) openPlayer(false);
                             if (mode == 4) applyFilter();
                             refresh();
                         },
                         () -> showAddToPlaylist(new ArrayList<>(java.util.Collections.singletonList(t.id)), false),
-                        () -> { Store.toggleFav(t.id); toast(fav ? "أزيلت من المفضلة" : "أضيفت إلى المفضلة"); applyFilter(); refresh(); }},
+                        () -> { Store.toggleFav(t.id); toast(fav ? Loc.s(R.string.removed_from_favorites) : Loc.s(R.string.added_to_favorites)); applyFilter(); refresh(); }},
                 null);
     }
 
@@ -678,7 +683,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         if (ly.isEmpty()) {
             lyricsTv.setTextColor(Ui.text2);
             lyricsTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-            lyricsTv.setText("لا توجد كلمات لهذه الأغنية.\nلإضافتها: ⋮ ثم «تعديل بيانات الملف».");
+            lyricsTv.setText(Loc.s(R.string.no_lyrics));
         } else {
             lyricsTv.setTextColor(Ui.text);
             lyricsTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
@@ -702,12 +707,12 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     private void showSpeedDialog() { dialog(buildSpeedBox()); }
 
     private LinearLayout buildSpeedBox() {
-        LinearLayout box = dialogBox("سرعة التشغيل");
+        LinearLayout box = dialogBox(Loc.s(R.string.playback_speed));
         final float[] sp = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
         for (final float v : sp) {
             boolean on = Math.abs(PlayerService.speed - v) < 0.01f;
             TextView r = tv(16, on ? 0xFFFFFFFF : Ui.text, on);
-            r.setText(speedText(v) + (v == 1f ? "  (عادي)" : ""));
+            r.setText(v == 1f ? Loc.f(R.string.speed_normal, speedText(v)) : speedText(v));
             r.setGravity(Gravity.CENTER_VERTICAL);
             r.setPadding(Ui.dp(18), 0, Ui.dp(18), 0);
             r.setBackground(round(on ? Ui.ACCENT : Ui.card, 16));
@@ -721,17 +726,17 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
 
     private static String eqName(String n) {
         switch (n.toLowerCase(java.util.Locale.ENGLISH)) {
-            case "normal": return "عادي"; case "classical": return "كلاسيكي"; case "dance": return "رقص";
-            case "flat": return "مسطّح"; case "folk": return "شعبي"; case "heavy metal": return "ميتال";
-            case "hip hop": return "هيب هوب"; case "jazz": return "جاز"; case "pop": return "بوب"; case "rock": return "روك";
+            case "normal": return Loc.s(R.string.eq_normal); case "classical": return Loc.s(R.string.eq_classical); case "dance": return Loc.s(R.string.eq_dance);
+            case "flat": return Loc.s(R.string.eq_flat); case "folk": return Loc.s(R.string.eq_folk); case "heavy metal": return Loc.s(R.string.eq_metal);
+            case "hip hop": return Loc.s(R.string.eq_hiphop); case "jazz": return Loc.s(R.string.eq_jazz); case "pop": return Loc.s(R.string.eq_pop); case "rock": return Loc.s(R.string.eq_rock);
             default: return n;
         }
     }
 
     private LinearLayout buildEqBox(final int[] freq, final int[] lv, final short[] range, final int[][] presets, final String[] presetNames) {
         final int n = freq.length;
-        final LinearLayout box = dialogBox("المعادل الصوتي");
-        LinearLayout sw = switchRow("تفعيل المعادل", null, Prefs.eqOn(ctx), on -> { Prefs.sp(ctx).edit().putBoolean("eqOn", on).apply(); PlayerService.settingsChanged(); });
+        final LinearLayout box = dialogBox(Loc.s(R.string.equalizer));
+        LinearLayout sw = switchRow(Loc.s(R.string.eq_enable), null, Prefs.eqOn(ctx), on -> { Prefs.sp(ctx).edit().putBoolean("eqOn", on).apply(); PlayerService.settingsChanged(); });
         LinearLayout.LayoutParams swp = new LinearLayout.LayoutParams(-1, -2);
         swp.topMargin = Ui.dp(12);
         box.addView(sw, swp);
@@ -745,7 +750,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
             row.setGravity(Gravity.CENTER_VERTICAL);
             TextView fl = tv(13, Ui.text2, false);
             int hz = freq[i];
-            fl.setText(hz >= 1000 ? String.format(java.util.Locale.ENGLISH, "%.1f", hz / 1000f).replace(".0", "") + " كيلوهرتز" : hz + " هرتز");
+            fl.setText(hz >= 1000 ? Loc.f(R.string.khz, String.format(java.util.Locale.ENGLISH, "%.1f", hz / 1000f).replace(".0", "")) : Loc.f(R.string.hz, hz));
             row.addView(fl, new LinearLayout.LayoutParams(Ui.dp(84), -2));
             SeekBar sb = new SeekBar(ctx);
             sb.setLayoutDirection(LAYOUT_DIRECTION_LTR);
@@ -778,8 +783,8 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         fp.topMargin = Ui.dp(14);
         box.addView(form, fp);
         LinearLayout btns = new LinearLayout(ctx);
-        final TextView preset = button("الإعدادات الجاهزة", false);
-        TextView reset = button("إعادة الضبط", false);
+        final TextView preset = button(Loc.s(R.string.eq_presets), false);
+        TextView reset = button(Loc.s(R.string.eq_reset), false);
         final Runnable setAll = () -> {
             for (int i = 0; i < n; i++) { bars[i].setProgress(lv[i] - range[0]); vals[i].setText(dbText(lv[i])); }
             Prefs.setEqLevels(ctx, lv); PlayerService.settingsChanged();
@@ -828,7 +833,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
             e.release();
             dialog(buildEqBox(freq, Prefs.eqLevels(ctx, n), range, pr, pn));
         } catch (Throwable t) {
-            toast("المعادل الصوتي غير متاح على هذا الجهاز");
+            toast(Loc.s(R.string.eq_unavailable));
         }
     }
 
@@ -886,26 +891,26 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
 
     private void doExport() {
         if (host == null) return;
-        if (Store.favs.isEmpty() && Store.lists.isEmpty()) { toast("لا توجد قوائم أو مفضلة لتصديرها"); return; }
+        if (Store.favs.isEmpty() && Store.lists.isEmpty()) { toast(Loc.s(R.string.export_nothing)); return; }
         try {
             byte[] data = Backup.export(raw);
-            host.exportFile("LocalMusic-backup.json", data, () -> toast("تم حفظ الملف"));
-        } catch (Exception e) { toast("تعذر إنشاء الملف"); }
+            host.exportFile("LocalMusic-backup.json", data, () -> toast(Loc.s(R.string.file_saved)));
+        } catch (Exception e) { toast(Loc.s(R.string.file_create_failed)); }
     }
 
     private void doImport() {
         if (host == null) return;
         host.importFile(bytes -> {
-            if (bytes == null) { toast("تعذر قراءة الملف"); return; }
+            if (bytes == null) { toast(Loc.s(R.string.file_read_failed)); return; }
             try {
                 Backup.Result r = Backup.importFrom(bytes, raw);
                 plAdapter.notifyDataSetChanged();
                 applyFilter();
                 refresh();
-                String msg = "تم الاستيراد: " + r.lists + " قوائم جديدة، " + r.songs + " أغنية في القوائم، " + r.favs + " في المفضلة";
-                if (r.missing > 0) msg += "\nلم يُعثر على " + r.missing + " أغنية في هذا الهاتف";
+                String msg = Loc.f(R.string.import_done, r.lists, r.songs, r.favs);
+                if (r.missing > 0) msg += "\n" + Loc.f(R.string.import_missing, r.missing);
                 toast(msg);
-            } catch (Exception e) { toast("هذا الملف ليس نسخة احتياطية من هذا التطبيق"); }
+            } catch (Exception e) { toast(Loc.s(R.string.not_a_backup)); }
         });
     }
 
@@ -991,21 +996,21 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         tcp.setMarginStart(Ui.dp(14));
         head.addView(tc, tcp);
         form.addView(head, new LinearLayout.LayoutParams(-1, -2));
-        infoSection(form, "حول الأغنية");
-        infoRow(form, "الألبوم", f.album, "المدة", f.duration);
-        infoRow(form, "رقم الأغنية", f.track, "رقم القرص", f.disc);
-        infoRow(form, "السنة", f.year, "التصنيف", f.genre);
-        infoSection(form, "حول الملف");
-        infoRow(form, "النوع", f.type, "الحجم", f.size);
-        infoRow(form, "القنوات", f.channels, "معدل البت", f.bitrate);
-        infoRow(form, "تاريخ التعديل", f.modified, "ضمن مكتبة الوسائط", f.inLib);
-        infoRow(form, "المسار", f.path, null, null);
+        infoSection(form, Loc.s(R.string.about_song));
+        infoRow(form, Loc.s(R.string.album), f.album, Loc.s(R.string.duration), f.duration);
+        infoRow(form, Loc.s(R.string.track_number), f.track, Loc.s(R.string.disc_number), f.disc);
+        infoRow(form, Loc.s(R.string.year), f.year, Loc.s(R.string.genre), f.genre);
+        infoSection(form, Loc.s(R.string.about_file));
+        infoRow(form, Loc.s(R.string.file_type), f.type, Loc.s(R.string.file_size), f.size);
+        infoRow(form, Loc.s(R.string.channels), f.channels, Loc.s(R.string.bitrate), f.bitrate);
+        infoRow(form, Loc.s(R.string.modified), f.modified, Loc.s(R.string.in_media_library), f.inLib);
+        infoRow(form, Loc.s(R.string.path), f.path, null, null);
         ScrollView sv = new ScrollView(ctx);
         sv.setVerticalScrollBarEnabled(false);
         sv.addView(form, new LayoutParams(-1, -2));
         int maxH = (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.72f);
         box.addView(new MaxHeight(ctx, sv, maxH), new LinearLayout.LayoutParams(-1, -2));
-        TextView ok = button("إغلاق", false);
+        TextView ok = button(Loc.s(R.string.close), false);
         ok.setOnClickListener(v -> { if (dlg != null) dlg.dismiss(); });
         LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(-1, Ui.dp(46));
         op.topMargin = Ui.dp(8);
@@ -1043,7 +1048,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     }
 
     LinearLayout buildEditBox(final Track t, final TagIo.Info info) {
-        LinearLayout box = dialogBox("تعديل بيانات الملف");
+        LinearLayout box = dialogBox(Loc.s(R.string.edit_tags));
         LinearLayout form = new LinearLayout(ctx);
         form.setOrientation(LinearLayout.VERTICAL);
         final byte[][] cover = {info.cover};
@@ -1058,14 +1063,14 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
             cr.addView(cv, new LinearLayout.LayoutParams(Ui.dp(92), Ui.dp(92)));
             LinearLayout bc = new LinearLayout(ctx);
             bc.setOrientation(LinearLayout.VERTICAL);
-            TextView pick = button("تغيير الغلاف", false);
-            TextView rem = button("إزالة الغلاف", false);
+            TextView pick = button(Loc.s(R.string.change_cover), false);
+            TextView rem = button(Loc.s(R.string.remove_cover), false);
             pick.setOnClickListener(v -> {
                 if (host == null) return;
                 host.pickImage(uri -> pool.execute(() -> {
                     final byte[] jpg = readCover(uri);
                     h.post(() -> {
-                        if (jpg == null) { toast("تعذر قراءة الصورة"); return; }
+                        if (jpg == null) { toast(Loc.s(R.string.image_read_failed)); return; }
                         cover[0] = jpg; changed[0] = true; mime[0] = "image/jpeg";
                         cv.set(decodeCover(jpg, 300), t.id);
                     });
@@ -1082,12 +1087,12 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
             cr.addView(bc, bcp);
             form.addView(cr, new LinearLayout.LayoutParams(-1, -2));
         }
-        final EditText eTitle = field("العنوان", info.title, false);
-        final EditText eArtist = field("الفنان", info.artist, false);
-        final EditText eYear = field("السنة", info.year, false);
+        final EditText eTitle = field(Loc.s(R.string.title), info.title, false);
+        final EditText eArtist = field(Loc.s(R.string.artist), info.artist, false);
+        final EditText eYear = field(Loc.s(R.string.year), info.year, false);
         eYear.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         eYear.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});
-        final EditText eLyr = info.mp3 ? field("الكلمات", info.lyrics, true) : null;
+        final EditText eLyr = info.mp3 ? field(Loc.s(R.string.lyrics), info.lyrics, true) : null;
         View[] vs = eLyr == null ? new View[]{eTitle, eArtist, eYear} : new View[]{eTitle, eArtist, eYear, eLyr};
         for (View v : vs) {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, v == eLyr ? -2 : Ui.dp(50));
@@ -1097,7 +1102,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         if (!info.mp3) {
             TextView note = tv(12.5f, Ui.text2, false);
             note.setSingleLine(false);
-            note.setText(info.kind.isEmpty() ? "هذا النوع من الملفات يدعم تعديل العنوان والفنان والسنة فقط، وتُحفظ في مكتبة الهاتف." : "هذا النوع من الملفات يدعم تعديل العنوان والفنان والسنة فقط.");
+            note.setText(info.kind.isEmpty() ? Loc.s(R.string.tags_limited_library) : Loc.s(R.string.tags_limited));
             LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-1, -2);
             np.topMargin = Ui.dp(10);
             form.addView(note, np);
@@ -1107,10 +1112,10 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         sv.addView(form, new LayoutParams(-1, -2));
         int maxH = (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.55f);
         box.addView(new MaxHeight(ctx, sv, maxH), new LinearLayout.LayoutParams(-1, -2));
-        TextView ok = button("حفظ", true);
+        TextView ok = button(Loc.s(R.string.save), true);
         ok.setOnClickListener(v -> {
             final String nt = eTitle.getText().toString().trim();
-            if (nt.isEmpty()) { toast("اكتب عنواناً للأغنية"); return; }
+            if (nt.isEmpty()) { toast(Loc.s(R.string.enter_title)); return; }
             final Id3.Tag tag = new Id3.Tag();
             tag.title = nt;
             tag.artist = eArtist.getText().toString().trim();
@@ -1170,7 +1175,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
                 int yr = 0;
                 try { yr = Integer.parseInt(tag.year.trim()); } catch (Exception ignored) {}
                 final int fy = yr;
-                String artist = tag.artist.trim().isEmpty() ? "فنان غير معروف" : tag.artist.trim();
+                String artist = tag.artist.trim().isEmpty() ? Loc.s(R.string.unknown_artist) : tag.artist.trim();
                 for (int i = 0; i < PlayerService.queue.size(); i++) {
                     Track q = PlayerService.queue.get(i);
                     if (q.id == t.id) {
@@ -1192,9 +1197,9 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
                 PlayerService.notifyAllListeners();
                 if (host != null) host.reload();
                 refresh();
-                toast("تم حفظ التعديلات");
+                toast(Loc.s(R.string.edits_saved));
             });
-        }), () -> toast("لم تُمنح صلاحية تعديل الملف"));
+        }), () -> toast(Loc.s(R.string.edit_denied)));
     }
 
     // ---------- popup menu ----------
@@ -1219,20 +1224,18 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     }
 
     private static int menuIcon(String l) {
-        switch (l) {
-            case "تحديد": return Ui.SELECT;
-            case "إضافة إلى المفضلة": return Ui.HEART;
-            case "إزالة من المفضلة": return Ui.HEART_FILL;
-            case "إضافة إلى قائمة التشغيل الحالية": return Ui.QUEUE;
-            case "إضافة إلى قائمة تشغيل…": return Ui.PLAYLIST_ADD;
-            case "إظهار في المجلد": return Ui.FOLDER;
-            case "حذف الملف": case "حذف القائمة": return Ui.TRASH;
-            case "إزالة من القائمة الحالية": case "إزالة من هذه القائمة": case "حذف من قائمة التشغيل الحالية": return Ui.MINUS;
-            case "تعديل بيانات الملف": case "إعادة تسمية": return Ui.PENCIL;
-            case "معلومات الملف": return Ui.INFO;
-            case "مسح الأغاني التالية": return Ui.CLEAR_LIST;
-        }
-        return l.startsWith("سرعة التشغيل") ? Ui.SPEED : -1;
+        if (l.equals(Loc.s(R.string.select))) return Ui.SELECT;
+        if (l.equals(Loc.s(R.string.add_to_favorites))) return Ui.HEART;
+        if (l.equals(Loc.s(R.string.remove_from_favorites))) return Ui.HEART_FILL;
+        if (l.equals(Loc.s(R.string.add_to_queue))) return Ui.QUEUE;
+        if (l.equals(Loc.s(R.string.add_to_playlist))) return Ui.PLAYLIST_ADD;
+        if (l.equals(Loc.s(R.string.show_in_folder))) return Ui.FOLDER;
+        if (l.equals(Loc.s(R.string.delete_file)) || l.equals(Loc.s(R.string.delete_playlist))) return Ui.TRASH;
+        if (l.equals(Loc.s(R.string.remove_from_queue)) || l.equals(Loc.s(R.string.remove_from_this_list)) || l.equals(Loc.s(R.string.delete_from_queue))) return Ui.MINUS;
+        if (l.equals(Loc.s(R.string.edit_tags)) || l.equals(Loc.s(R.string.rename))) return Ui.PENCIL;
+        if (l.equals(Loc.s(R.string.file_info))) return Ui.INFO;
+        if (l.equals(Loc.s(R.string.clear_upcoming))) return Ui.CLEAR_LIST;
+        return l.startsWith(Loc.s(R.string.playback_speed)) ? Ui.SPEED : -1;
     }
 
     /** One menu row: thin icon on the right (RTL), then the label. */
@@ -1278,22 +1281,22 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     private void showTrackMenu(final Track t) {
         ArrayList<String> l = new ArrayList<>();
         ArrayList<Runnable> a = new ArrayList<>();
-        l.add("تحديد"); a.add(() -> enterSelect(t));
+        l.add(Loc.s(R.string.select)); a.add(() -> enterSelect(t));
         boolean fav = Store.isFav(t.id);
-        l.add(fav ? "إزالة من المفضلة" : "إضافة إلى المفضلة");
-        a.add(() -> { Store.toggleFav(t.id); toast(fav ? "أزيلت من المفضلة" : "أضيفت إلى المفضلة"); applyFilter(); refresh(); });
-        l.add("إضافة إلى قائمة التشغيل الحالية"); a.add(() -> addToQueue(new ArrayList<>(java.util.Collections.singletonList(t))));
-        l.add("إضافة إلى قائمة تشغيل…"); a.add(() -> showAddToPlaylist(new ArrayList<>(java.util.Collections.singletonList(t.id)), false));
+        l.add(fav ? Loc.s(R.string.remove_from_favorites) : Loc.s(R.string.add_to_favorites));
+        a.add(() -> { Store.toggleFav(t.id); toast(fav ? Loc.s(R.string.removed_from_favorites) : Loc.s(R.string.added_to_favorites)); applyFilter(); refresh(); });
+        l.add(Loc.s(R.string.add_to_queue)); a.add(() -> addToQueue(new ArrayList<>(java.util.Collections.singletonList(t))));
+        l.add(Loc.s(R.string.add_to_playlist)); a.add(() -> showAddToPlaylist(new ArrayList<>(java.util.Collections.singletonList(t.id)), false));
         if (mode == 4) {
-            l.add("إزالة من القائمة الحالية");
-            a.add(() -> { if (!PlayerService.removeFromQueue(java.util.Collections.singletonList(t))) toast("لا يمكن إزالة الأغنية التي تُشغَّل الآن"); applyFilter(); });
+            l.add(Loc.s(R.string.remove_from_queue));
+            a.add(() -> { if (!PlayerService.removeFromQueue(java.util.Collections.singletonList(t))) toast(Loc.s(R.string.cant_remove_current)); applyFilter(); });
         }
         if (mode == 3 && curPl != null) {
-            l.add("إزالة من هذه القائمة");
+            l.add(Loc.s(R.string.remove_from_this_list));
             a.add(() -> { Store.removeFrom(curPl, java.util.Collections.singletonList(t.id)); applyFilter(); });
         }
-        l.add("إظهار في المجلد"); a.add(() -> showInFolder(t));
-        l.add("حذف الملف"); a.add(() -> confirmDeleteFile(t));
+        l.add(Loc.s(R.string.show_in_folder)); a.add(() -> showInFolder(t));
+        l.add(Loc.s(R.string.delete_file)); a.add(() -> confirmDeleteFile(t));
         boolean[] danger = new boolean[l.size()];
         danger[danger.length - 1] = true;
         showMenu(l.toArray(new String[0]), a.toArray(new Runnable[0]), danger);
@@ -1306,7 +1309,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
                 new String[]{android.provider.MediaStore.Audio.Media.RELATIVE_PATH, android.provider.MediaStore.Audio.Media.VOLUME_NAME}, null, null, null)) {
             if (q != null && q.moveToFirst()) { rel = q.getString(0); vol = q.getString(1); }
         } catch (Exception ignored) {}
-        if (rel == null || rel.isEmpty()) { toast("تعذر تحديد مجلد الملف"); return; }
+        if (rel == null || rel.isEmpty()) { toast(Loc.s(R.string.folder_unknown)); return; }
         String dir = rel.endsWith("/") ? rel.substring(0, rel.length() - 1) : rel;
         if ("external_primary".equals(vol)) {
             try {
@@ -1317,22 +1320,22 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
                 return;
             } catch (Exception ignored) {}
         }
-        toast("المجلد: " + dir);
+        toast(Loc.f(R.string.folder_toast, dir));
     }
 
     private void confirmDeleteFile(final Track t) {
-        LinearLayout box = dialogBox("حذف الملف؟");
+        LinearLayout box = dialogBox(Loc.s(R.string.delete_file_title));
         TextView m = tv(15, Ui.text2, false);
         m.setSingleLine(false);
-        m.setText("سيُحذف الملف «" + t.title + "» من هاتفك. لا يمكن التراجع عن ذلك.");
+        m.setText(Loc.f(R.string.delete_file_msg, t.title));
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
         mp.topMargin = Ui.dp(8);
         box.addView(m, mp);
         LinearLayout btns = new LinearLayout(ctx);
-        TextView del = button("حذف", true);
+        TextView del = button(Loc.s(R.string.delete), true);
         del.setBackground(round(0xFFE5484D, 24));
         del.setOnClickListener(v -> { dlg.dismiss(); deleteFile(t); });
-        TextView no = button("إلغاء", false);
+        TextView no = button(Loc.s(R.string.cancel), false);
         no.setOnClickListener(v -> dlg.dismiss());
         btns.addView(del, new LinearLayout.LayoutParams(0, Ui.dp(48), 1f));
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, Ui.dp(48), 1f);
@@ -1355,18 +1358,18 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
             Store.save();
             Stats.forget(t.id);
             ArtLoader.fresh.remove(t.id);
-            toast("تم حذف الملف");
+            toast(Loc.s(R.string.file_deleted));
             host.reload();
-        }, () -> toast("لم يُحذف الملف"));
+        }, () -> toast(Loc.s(R.string.file_not_deleted)));
     }
 
     private void showQueueMenu(View anchor) {
         int[] loc = new int[2]; anchor.getLocationOnScreen(loc);
         lastX = loc[0] + anchor.getWidth() / 2f; lastY = loc[1] + anchor.getHeight() * 0.6f;
-        showMenu(new String[]{"مسح الأغاني التالية"}, new Runnable[]{() -> {
+        showMenu(new String[]{Loc.s(R.string.clear_upcoming)}, new Runnable[]{() -> {
             PlayerService.clearUpcoming();
             applyFilter();
-            toast("مُسحت الأغاني التالية");
+            toast(Loc.s(R.string.upcoming_cleared));
         }}, new boolean[]{true});
     }
 
@@ -1380,7 +1383,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
 
     private void addToQueue(List<Track> ts) {
         int n = PlayerService.addToQueue(ctx, ts);
-        toast(n == 0 ? "موجودة في القائمة الحالية من قبل" : "أضيفت إلى قائمة التشغيل الحالية");
+        toast(n == 0 ? Loc.s(R.string.already_in_queue) : Loc.s(R.string.added_to_queue));
         if (mode == 4) applyFilter();
         refresh();
     }
@@ -1388,24 +1391,24 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     private void showPlaylistMenu(View anchor, final Store.Playlist pl) {
         if (pl == null) return;
         if (anchor == moreBtn) { int[] loc = new int[2]; anchor.getLocationOnScreen(loc); lastX = loc[0] + anchor.getWidth() / 2f; lastY = loc[1] + anchor.getHeight() * 0.6f; }
-        showMenu(new String[]{"إعادة تسمية", "حذف القائمة"}, new Runnable[]{
-                () -> askName("إعادة تسمية القائمة", pl.name, "حفظ", name -> { pl.name = name; Store.save(); if (mode == 3) titleTv.setText(name); plAdapter.notifyDataSetChanged(); }),
+        showMenu(new String[]{Loc.s(R.string.rename), Loc.s(R.string.delete_playlist)}, new Runnable[]{
+                () -> askName(Loc.s(R.string.rename_playlist), pl.name, Loc.s(R.string.save), name -> { pl.name = name; Store.save(); if (mode == 3) titleTv.setText(name); plAdapter.notifyDataSetChanged(); }),
                 () -> confirmDelete(pl)}, new boolean[]{false, true});
     }
 
     private void confirmDelete(final Store.Playlist pl) {
-        LinearLayout box = dialogBox("حذف القائمة؟");
+        LinearLayout box = dialogBox(Loc.s(R.string.delete_playlist_title));
         TextView m = tv(15, Ui.text2, false);
         m.setSingleLine(false);
-        m.setText("ستُحذف قائمة «" + pl.name + "» فقط. تبقى الأغاني في هاتفك.");
+        m.setText(Loc.f(R.string.delete_playlist_msg, pl.name));
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
         mp.topMargin = Ui.dp(8);
         box.addView(m, mp);
         LinearLayout btns = new LinearLayout(ctx);
-        TextView del = button("حذف", true);
+        TextView del = button(Loc.s(R.string.delete), true);
         del.setBackground(round(0xFFE5484D, 24));
         del.setOnClickListener(v -> { dlg.dismiss(); Store.delete(pl); setMode(2, null); });
-        TextView no = button("إلغاء", false);
+        TextView no = button(Loc.s(R.string.cancel), false);
         no.setOnClickListener(v -> dlg.dismiss());
         btns.addView(del, new LinearLayout.LayoutParams(0, Ui.dp(48), 1f));
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, Ui.dp(48), 1f);
@@ -1424,7 +1427,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         final EditText et = new EditText(ctx);
         et.setSingleLine(true);
         et.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});
-        et.setHint("اسم القائمة");
+        et.setHint(Loc.s(R.string.playlist_name));
         et.setHintTextColor(Ui.text2);
         et.setTextColor(Ui.text);
         et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
@@ -1439,7 +1442,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         TextView ok = button(okLabel, true);
         ok.setOnClickListener(v -> {
             String n = et.getText().toString().trim();
-            if (n.isEmpty()) { toast("اكتب اسماً للقائمة"); return; }
+            if (n.isEmpty()) { toast(Loc.s(R.string.enter_playlist_name)); return; }
             dlg.dismiss();
             cb.ok(n);
         });
@@ -1458,7 +1461,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     private void showAddToPlaylist(final List<Long> ids, final boolean fromSelection) { dialog(buildAddBox(ids, fromSelection)); }
 
     private LinearLayout buildAddBox(final List<Long> ids, final boolean fromSelection) {
-        LinearLayout box = dialogBox("إضافة إلى قائمة تشغيل");
+        LinearLayout box = dialogBox(Loc.s(R.string.add_to_playlist_short));
         LinearLayout items = new LinearLayout(ctx);
         items.setOrientation(LinearLayout.VERTICAL);
         LinearLayout nr = new LinearLayout(ctx);
@@ -1468,16 +1471,16 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         plus.setClickable(false);
         nr.addView(plus, new LinearLayout.LayoutParams(Ui.dp(32), Ui.dp(32)));
         TextView nt = tv(16.5f, Ui.ACCENT, true);
-        nt.setText("قائمة جديدة");
+        nt.setText(Loc.s(R.string.new_list));
         LinearLayout.LayoutParams ntp = new LinearLayout.LayoutParams(0, -2, 1f);
         ntp.setMarginStart(Ui.dp(10));
         nr.addView(nt, ntp);
         nr.setOnClickListener(v -> {
             dlg.dismiss();
-            askName("قائمة تشغيل جديدة", "", "إنشاء وإضافة", name -> {
+            askName(Loc.s(R.string.new_playlist), "", Loc.s(R.string.create_and_add), name -> {
                 Store.Playlist p = Store.create(name);
                 Store.addTo(p, ids);
-                toast("أضيفت إلى «" + name + "»");
+                toast(Loc.f(R.string.added_to_named, name));
                 if (fromSelection) exitSelect();
                 plAdapter.notifyDataSetChanged();
             });
@@ -1497,7 +1500,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
             r.setOnClickListener(v -> {
                 dlg.dismiss();
                 int n2 = Store.addTo(p, ids);
-                toast(n2 == 0 ? "موجودة في «" + p.name + "» من قبل" : "أضيفت إلى «" + p.name + "»");
+                toast(Loc.f(n2 == 0 ? R.string.already_in_named : R.string.added_to_named, p.name));
                 if (fromSelection) exitSelect();
                 plAdapter.notifyDataSetChanged();
                 applyFilter();
@@ -1529,8 +1532,8 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         for (Track t : all) {
             String k = albumKey(t);
             Album a = m.get(k);
-            if (a == null) { a = new Album(); a.key = k; a.name = k.isEmpty() ? "ألبوم غير معروف" : t.album; a.artist = t.artist; m.put(k, a); }
-            else if (!a.artist.equals(t.artist)) a.artist = "فنانون مختلفون";
+            if (a == null) { a = new Album(); a.key = k; a.name = k.isEmpty() ? Loc.s(R.string.unknown_album) : t.album; a.artist = t.artist; m.put(k, a); }
+            else if (!a.artist.equals(t.artist)) a.artist = Loc.s(R.string.various_artists);
             a.tracks.add(t);
         }
         albums.clear();
@@ -1550,7 +1553,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         }
         artists.clear();
         artists.addAll(am.values());
-        final String unk = "فنان غير معروف";
+        final String unk = Loc.s(R.string.unknown_artist);
         java.util.Collections.sort(artists, (x, y) -> {
             boolean ux = x.name.equals(unk), uy = y.name.equals(unk);
             if (ux != uy) return ux ? 1 : -1;
@@ -1671,7 +1674,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         buildAlbums();
         if ((mode == 6 || mode == 8) && curAlbum == null) mode = mode - 1;
         countTv.setText(countText(t.size()));
-        if (t.isEmpty()) showEmpty("لا توجد ملفات صوتية على هاتفك.\nأضف ملفات موسيقية ثم افتح التطبيق من جديد.", null, null);
+        if (t.isEmpty()) showEmpty(Loc.s(R.string.no_audio_files), null, null);
         else emptyBox.setVisibility(GONE);
         applyFilter();
         refresh();
@@ -1679,8 +1682,8 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
 
     void showPermissionNeeded(boolean canAsk) {
         countTv.setText("");
-        showEmpty("يحتاج التطبيق إلى إذن الوصول إلى الملفات الصوتية ليعرض موسيقاك. لا يتصل التطبيق بالإنترنت.",
-                canAsk ? "السماح بالوصول" : "فتح إعدادات التطبيق",
+        showEmpty(Loc.s(R.string.permission_needed),
+                canAsk ? Loc.s(R.string.allow_access) : Loc.s(R.string.open_app_settings),
                 v -> { if (host != null) { if (canAsk) host.askPermission(); else host.openSettings(); } });
     }
 
@@ -1692,11 +1695,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     }
 
     private static String countText(int n) {
-        if (n == 0) return "لا توجد أغانٍ";
-        if (n == 1) return "أغنية واحدة";
-        if (n == 2) return "أغنيتان";
-        if (n <= 10) return n + " أغانٍ";
-        return n + " أغنية";
+        return Loc.plural(R.plurals.n_songs, R.string.songs_zero, n);
     }
 
     // ---------- dialogs ----------
@@ -1756,7 +1755,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         box.setLayoutDirection(LAYOUT_DIRECTION_RTL);
         box.setPadding(0, Ui.dp(8), 0, Ui.dp(8));
         box.setBackground(round(Ui.dark ? Ui.card : Ui.surface, 18));
-        String[] names = {"العنوان", "الفنان", "الألبوم", "السنة"};
+        String[] names = {Loc.s(R.string.title), Loc.s(R.string.artist), Loc.s(R.string.album), Loc.s(R.string.year)};
         int cur = Prefs.sortKey(ctx);
         boolean asc = Prefs.sortAsc(ctx);
         for (int i = 0; i < names.length; i++) {
@@ -1767,7 +1766,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
             if (k == cur) n.setTypeface(Typeface.DEFAULT_BOLD);
             if (k == cur) {
                 TextView d = tv(13, Ui.ACCENT, false);
-                d.setText(asc ? (k == 3 ? "الأقدم أولاً" : "تصاعدي") : (k == 3 ? "الأحدث أولاً" : "تنازلي"));
+                d.setText(asc ? (k == 3 ? Loc.s(R.string.sort_oldest) : Loc.s(R.string.sort_asc)) : (k == 3 ? Loc.s(R.string.sort_newest) : Loc.s(R.string.sort_desc)));
                 row.addView(d, new LinearLayout.LayoutParams(-2, -2));
             }
             row.setOnClickListener(v -> {
@@ -1781,7 +1780,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
             box.addView(row, new LinearLayout.LayoutParams(-1, Ui.dp(48)));
         }
         TextView hint = tv(12, Ui.text2, false);
-        hint.setText("اضغط على الخيار المحدد مرة أخرى لعكس الترتيب.");
+        hint.setText(Loc.s(R.string.sort_hint));
         hint.setSingleLine(false);
         hint.setPadding(Ui.dp(20), Ui.dp(4), Ui.dp(20), Ui.dp(6));
         box.addView(hint, new LinearLayout.LayoutParams(-1, -2));
@@ -1798,11 +1797,11 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
 
     private LinearLayout buildTimerBox() {
         final PlayerService s = PlayerService.inst;
-        LinearLayout box = dialogBox("مؤقت النوم");
+        LinearLayout box = dialogBox(Loc.s(R.string.sleep_timer));
         long rem = PlayerService.sleepRemaining();
         TextView info = tv(14, rem > 0 ? Ui.ACCENT : Ui.text2, false);
         info.setSingleLine(false);
-        info.setText(rem > 0 ? "سيتوقف التشغيل بعد " + Ui.fmt(rem) : "اختر عدد الدقائق (من 1 إلى 60) بالتمرير، أو اختر أحد الأزرار.");
+        info.setText(rem > 0 ? Loc.f(R.string.sleep_after, Ui.fmt(rem)) : Loc.s(R.string.sleep_hint));
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-1, -2);
         ip.topMargin = Ui.dp(8);
         box.addView(info, ip);
@@ -1846,19 +1845,19 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         chp.topMargin = Ui.dp(12);
         box.addView(chips, chp);
         LinearLayout btns = new LinearLayout(ctx);
-        TextView start = button("بدء المؤقت", true);
+        TextView start = button(Loc.s(R.string.start_timer), true);
         start.setOnClickListener(v -> {
             np.clearFocus();
             int m = np.getValue();
             PlayerService sv = PlayerService.inst;
-            if (sv == null) { android.widget.Toast.makeText(ctx, "ابدأ تشغيل أغنية أولاً", android.widget.Toast.LENGTH_SHORT).show(); return; }
+            if (sv == null) { android.widget.Toast.makeText(ctx, Loc.s(R.string.play_first), android.widget.Toast.LENGTH_SHORT).show(); return; }
             sv.setSleep(m);
             dlg.dismiss();
-            android.widget.Toast.makeText(ctx, "سيتوقف التشغيل بعد " + m + " دقيقة", android.widget.Toast.LENGTH_SHORT).show();
+            android.widget.Toast.makeText(ctx, Loc.plural(R.plurals.sleep_after_minutes, 0, m), android.widget.Toast.LENGTH_SHORT).show();
         });
         btns.addView(start, new LinearLayout.LayoutParams(0, Ui.dp(48), 1f));
         if (rem > 0) {
-            TextView cancel = button("إلغاء المؤقت", false);
+            TextView cancel = button(Loc.s(R.string.cancel_timer), false);
             cancel.setOnClickListener(v -> { if (s != null) s.cancelSleep(); dlg.dismiss(); });
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, Ui.dp(48), 1f);
             cp.setMarginStart(Ui.dp(10));
@@ -1876,7 +1875,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     private FileInfo previewFileInfo() {
         FileInfo f = new FileInfo();
         f.album = "قرآن"; f.duration = "07:40"; f.track = "-"; f.disc = "1"; f.year = "2025"; f.genre = "-";
-        f.type = "m4a"; f.size = "7.52 ميغابايت"; f.channels = "2"; f.bitrate = "128 كيلوبت/ث"; f.modified = "2025/10/12 18:30"; f.inLib = "نعم";
+        f.type = "m4a"; f.size = "7.52 ميغابايت"; f.channels = "2"; f.bitrate = "128 كيلوبت/ث"; f.modified = "2025/10/12 18:30"; f.inLib = Loc.s(R.string.yes);
         f.path = "/storage/emulated/0/Music/آية الكرسي مكررة.m4a";
         return f;
     }
@@ -1890,12 +1889,12 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
 
     View previewBox(int kind) {
         LinearLayout b = kind == 1 ? buildTimerBox() : kind == 2 ? buildAddBox(new ArrayList<>(java.util.Collections.singletonList(1L)), false)
-                : kind == 5 ? menuBox(new String[]{"تعديل بيانات الملف", "معلومات الملف", "سرعة التشغيل", "حذف من قائمة التشغيل الحالية", "إضافة إلى قائمة تشغيل…", "إضافة إلى المفضلة"}, new Runnable[]{() -> {}, () -> {}, () -> {}, () -> {}, () -> {}, () -> {}}, null, null)
+                : kind == 5 ? menuBox(new String[]{Loc.s(R.string.edit_tags), Loc.s(R.string.file_info), Loc.s(R.string.playback_speed), Loc.s(R.string.delete_from_queue), Loc.s(R.string.add_to_playlist), Loc.s(R.string.add_to_favorites)}, new Runnable[]{() -> {}, () -> {}, () -> {}, () -> {}, () -> {}, () -> {}}, null, null)
                 : kind == 9 ? previewEqBox()
                 : kind == 10 ? buildSpeedBox()
                 : kind == 8 ? buildInfoBox(PlayerService.current(), previewFileInfo(), null)
                 : kind == 6 || kind == 7 ? buildEditBox(PlayerService.current(), previewInfo(kind == 6))
-                : kind == 4 ? buildFoldersBox() : kind == 3 ? menuBox(new String[]{"تحديد", "إضافة إلى المفضلة", "إضافة إلى قائمة التشغيل الحالية", "إضافة إلى قائمة تشغيل…", "إظهار في المجلد", "حذف الملف"}, new Runnable[]{() -> {}, () -> {}, () -> {}, () -> {}, () -> {}, () -> {}}, new boolean[]{false, false, false, false, false, true}, null)
+                : kind == 4 ? buildFoldersBox() : kind == 3 ? menuBox(new String[]{Loc.s(R.string.select), Loc.s(R.string.add_to_favorites), Loc.s(R.string.add_to_queue), Loc.s(R.string.add_to_playlist), Loc.s(R.string.show_in_folder), Loc.s(R.string.delete_file)}, new Runnable[]{() -> {}, () -> {}, () -> {}, () -> {}, () -> {}, () -> {}}, new boolean[]{false, false, false, false, false, true}, null)
                 : buildSortBox(null);
         b.setBackground(round(Ui.surface, 26));
         b.setLayoutDirection(LAYOUT_DIRECTION_RTL);
@@ -1918,13 +1917,13 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         FrameLayout top = new FrameLayout(ctx);
         IconView back = new IconView(ctx, Ui.BACK, Ui.text);
         back.pad = 0.22f;
-        back.setContentDescription("رجوع");
+        back.setContentDescription(Loc.s(R.string.back));
         back.setOnClickListener(v -> openSettings(false));
         FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(Ui.dp(48), Ui.dp(48));
         bl.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
         top.addView(back, bl);
         TextView t = tv(19, Ui.text, true);
-        t.setText("الإعدادات");
+        t.setText(Loc.s(R.string.settings));
         FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(-2, -2);
         tl.gravity = Gravity.CENTER;
         top.addView(t, tl);
@@ -1936,9 +1935,9 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         scr.addView(sc, new FrameLayout.LayoutParams(-1, -2));
         settingsPage.addView(scr, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        sc.addView(sectionTitle("المظهر"));
+        sc.addView(sectionTitle(Loc.s(R.string.appearance)));
         LinearLayout seg = new LinearLayout(ctx);
-        String[] names = {"تلقائي", "فاتح", "داكن"};
+        String[] names = {Loc.s(R.string.auto), Loc.s(R.string.light), Loc.s(R.string.dark)};
         int cur = Prefs.theme(ctx);
         for (int i = 0; i < 3; i++) {
             final int k = i;
@@ -1961,23 +1960,23 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         sc.addView(seg, sp);
         TextView th = tv(12.5f, Ui.text2, false);
         th.setSingleLine(false);
-        th.setText("«تلقائي» يتبع مظهر النظام مباشرة.");
+        th.setText(Loc.s(R.string.theme_hint));
         LinearLayout.LayoutParams thp = new LinearLayout.LayoutParams(-1, -2);
         thp.topMargin = Ui.dp(8);
         sc.addView(th, thp);
 
-        sc.addView(sectionTitle("الشاشة الافتراضية"));
+        sc.addView(sectionTitle(Loc.s(R.string.default_screen)));
         TextView hl0 = tv(16, Ui.text, false);
-        hl0.setText("الشاشة التي يفتح عليها التطبيق");
+        hl0.setText(Loc.s(R.string.default_screen_sub));
         LinearLayout.LayoutParams hl0p = new LinearLayout.LayoutParams(-1, -2);
         hl0p.topMargin = Ui.dp(10);
         sc.addView(hl0, hl0p);
-        LinearLayout hrow = chipRow(new String[]{"الكل", "الفنانون", "الألبومات", "قوائم التشغيل"}, Prefs.home(ctx), i -> Prefs.sp(ctx).edit().putInt("home", i).apply());
+        LinearLayout hrow = chipRow(new String[]{Loc.s(R.string.tab_all), Loc.s(R.string.tab_artists), Loc.s(R.string.tab_albums), Loc.s(R.string.tab_playlists)}, Prefs.home(ctx), i -> Prefs.sp(ctx).edit().putInt("home", i).apply());
         LinearLayout.LayoutParams hrp = new LinearLayout.LayoutParams(-1, -2);
         hrp.topMargin = Ui.dp(10);
         sc.addView(hrow, hrp);
 
-        sc.addView(sectionTitle("صفحة الأغنية"));
+        sc.addView(sectionTitle(Loc.s(R.string.song_page)));
         LinearLayout brow = new LinearLayout(ctx);
         brow.setGravity(Gravity.CENTER_VERTICAL);
         brow.setBackground(round(Ui.card, 18));
@@ -1985,10 +1984,10 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         LinearLayout bcol = new LinearLayout(ctx);
         bcol.setOrientation(LinearLayout.VERTICAL);
         TextView bt = tv(16, Ui.text, false);
-        bt.setText("إظهار الغلاف كخلفية ضبابية");
+        bt.setText(Loc.s(R.string.blur_cover));
         TextView bh = tv(12.5f, Ui.text2, false);
         bh.setSingleLine(false);
-        bh.setText("يظهر غلاف الأغنية مضبباً بتأثير زجاجي خلف صفحة التشغيل.");
+        bh.setText(Loc.s(R.string.blur_cover_sub));
         LinearLayout.LayoutParams bhp = new LinearLayout.LayoutParams(-1, -2);
         bhp.topMargin = Ui.dp(4);
         bcol.addView(bt);
@@ -2006,22 +2005,22 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         sc.addView(brow, brp);
 
         settingsContent = sc;
-        sc.addView(sectionTitle("التشغيل"));
+        sc.addView(sectionTitle(Loc.s(R.string.playback)));
         LinearLayout.LayoutParams s1 = new LinearLayout.LayoutParams(-1, -2);
         s1.topMargin = Ui.dp(12);
-        sc.addView(switchRow("تخطي الصمت", "يتجاوز المقاطع الصامتة التي تزيد على ثانية تقريباً. يحلّل التطبيق الملف في الخلفية أثناء التشغيل.", Prefs.skipSilence(ctx),
+        sc.addView(switchRow(Loc.s(R.string.skip_silence), Loc.s(R.string.skip_silence_sub), Prefs.skipSilence(ctx),
                 on -> { Prefs.sp(ctx).edit().putBoolean("skipSil", on).apply(); PlayerService.settingsChanged(); }), s1);
         LinearLayout.LayoutParams s2 = new LinearLayout.LayoutParams(-1, -2);
         s2.topMargin = Ui.dp(12);
-        sc.addView(switchRow("تذكّر موضع التشغيل", "للملفات التي تزيد مدتها على 10 دقائق: يكمل التشغيل من حيث توقفت.", Prefs.resume(ctx),
+        sc.addView(switchRow(Loc.s(R.string.remember_position), Loc.s(R.string.remember_position_sub), Prefs.resume(ctx),
                 on -> Prefs.sp(ctx).edit().putBoolean("resume", on).apply()), s2);
         LinearLayout.LayoutParams s3 = new LinearLayout.LayoutParams(-1, -2);
         s3.topMargin = Ui.dp(12);
-        sc.addView(actionRow("المعادل الصوتي", "ضبط الترددات باستخدام معادل النظام.", this::showEqDialog), s3);
+        sc.addView(actionRow(Loc.s(R.string.equalizer), Loc.s(R.string.eq_sub), this::showEqDialog), s3);
 
-        sc.addView(sectionTitle("المكتبة"));
+        sc.addView(sectionTitle(Loc.s(R.string.library)));
         TextView ml = tv(16, Ui.text, false);
-        ml.setText("إخفاء الملفات الأقصر من");
+        ml.setText(Loc.s(R.string.hide_shorter));
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, -2);
         mlp.topMargin = Ui.dp(10);
         sc.addView(ml, mlp);
@@ -2031,7 +2030,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         for (int i2 = 0; i2 < mv.length; i2++) {
             final int val = mv[i2];
             TextView c = tv(13.5f, Ui.text, false);
-            c.setText(val == 0 ? "إيقاف" : val + " ث");
+            c.setText(val == 0 ? Loc.s(R.string.off) : Loc.f(R.string.seconds_short, val));
             c.setGravity(Gravity.CENTER);
             c.setTextAlignment(TEXT_ALIGNMENT_CENTER);
             c.setOnClickListener(v -> { if (Prefs.minLen(ctx) == val) return; Prefs.sp(ctx).edit().putInt("minLen", val).apply(); styleMin(mv); if (host != null) host.reload(); });
@@ -2046,7 +2045,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         styleMin(mv);
         TextView mh = tv(12.5f, Ui.text2, false);
         mh.setSingleLine(false);
-        mh.setText("لا تظهر في الموسيقى الملفات التي مدتها أقل من القيمة المختارة.");
+        mh.setText(Loc.s(R.string.hide_shorter_sub));
         LinearLayout.LayoutParams mhp = new LinearLayout.LayoutParams(-1, -2);
         mhp.topMargin = Ui.dp(8);
         sc.addView(mh, mhp);
@@ -2058,10 +2057,10 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(LinearLayout.VERTICAL);
         TextView a = tv(16, Ui.text, false);
-        a.setText("تضمين التسجيلات والرسائل الصوتية");
+        a.setText(Loc.s(R.string.include_recordings));
         TextView b = tv(12.5f, Ui.text2, false);
         b.setSingleLine(false);
-        b.setText("يُظهر ملفات مجلدات Voice Notes وRecordings والمكالمات وكل ملف صوتي غير مصنّف كموسيقى. تبقى المدة الدنيا أعلاه مطبقة.");
+        b.setText(Loc.s(R.string.include_recordings_sub));
         LinearLayout.LayoutParams bp2 = new LinearLayout.LayoutParams(-1, -2);
         bp2.topMargin = Ui.dp(4);
         col.addView(a);
@@ -2085,7 +2084,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         LinearLayout xc = new LinearLayout(ctx);
         xc.setOrientation(LinearLayout.VERTICAL);
         TextView xt = tv(16, Ui.text, false);
-        xt.setText("المجلدات المستبعدة");
+        xt.setText(Loc.s(R.string.excluded_folders));
         excSub = tv(12.5f, Ui.text2, false);
         excSub.setSingleLine(false);
         xc.addView(xt);
@@ -2099,9 +2098,9 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         sc.addView(xr, xrp);
         updateExcSub();
 
-        sc.addView(sectionTitle("مؤقت النوم"));
+        sc.addView(sectionTitle(Loc.s(R.string.sleep_timer)));
         TextView fl = tv(16, Ui.text, false);
-        fl.setText("خفوت الصوت عند انتهاء المؤقت");
+        fl.setText(Loc.s(R.string.fade_out));
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, -2);
         flp.topMargin = Ui.dp(10);
         sc.addView(fl, flp);
@@ -2111,7 +2110,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         for (int i = 0; i < fv.length; i++) {
             final int val = fv[i];
             TextView c = tv(13.5f, Ui.text, false);
-            c.setText(val == 0 ? "إيقاف" : val + " ث");
+            c.setText(val == 0 ? Loc.s(R.string.off) : Loc.f(R.string.seconds_short, val));
             c.setGravity(Gravity.CENTER);
             c.setTextAlignment(TEXT_ALIGNMENT_CENTER);
             c.setOnClickListener(v -> { Prefs.sp(ctx).edit().putInt("fade", val).apply(); styleFade(fv); });
@@ -2126,23 +2125,23 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         styleFade(fv);
         TextView fh = tv(12.5f, Ui.text2, false);
         fh.setSingleLine(false);
-        fh.setText("عند انتهاء المؤقت ينخفض الصوت تدريجياً خلال هذه المدة ثم يتوقف التشغيل.");
+        fh.setText(Loc.s(R.string.fade_out_sub));
         LinearLayout.LayoutParams fhp = new LinearLayout.LayoutParams(-1, -2);
         fhp.topMargin = Ui.dp(8);
         sc.addView(fh, fhp);
 
-        sc.addView(sectionTitle("القوائم والمفضلة"));
+        sc.addView(sectionTitle(Loc.s(R.string.lists_and_favorites)));
         LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(-1, -2);
         b1.topMargin = Ui.dp(12);
-        sc.addView(actionRow("تصدير القوائم والمفضلة", "يحفظ ملفاً تختار مكانه، لتنقله أو تحفظه احتياطياً.", this::doExport), b1);
+        sc.addView(actionRow(Loc.s(R.string.export_lists), Loc.s(R.string.export_sub), this::doExport), b1);
         LinearLayout.LayoutParams b2 = new LinearLayout.LayoutParams(-1, -2);
         b2.topMargin = Ui.dp(12);
-        sc.addView(actionRow("استيراد القوائم والمفضلة", "يضيف محتوى ملف سبق تصديره إلى ما لديك.", this::doImport), b2);
+        sc.addView(actionRow(Loc.s(R.string.import_lists), Loc.s(R.string.import_sub), this::doImport), b2);
 
-        sc.addView(sectionTitle("حول التطبيق"));
+        sc.addView(sectionTitle(Loc.s(R.string.about_app)));
         TextView ab = tv(13.5f, Ui.text2, false);
         ab.setSingleLine(false);
-        ab.setText("الموسيقى، الإصدار 1.23\nيشغّل الملفات الصوتية المخزنة على هاتفك فقط، دون إنترنت ودون جمع أي بيانات.");
+        ab.setText(Loc.f(R.string.about_text, versionName()));
         LinearLayout.LayoutParams abp = new LinearLayout.LayoutParams(-1, -2);
         abp.topMargin = Ui.dp(10);
         sc.addView(ab, abp);
@@ -2287,16 +2286,16 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
 
     private void updateExcSub() {
         int n = Prefs.excluded(ctx).size();
-        excSub.setText(n == 0 ? "لا أحد. اختر مجلدات لا تظهر ملفاتها الصوتية في القائمة." : "عدد المجلدات المستبعدة: " + n);
+        excSub.setText(n == 0 ? Loc.s(R.string.excluded_none) : Loc.f(R.string.excluded_count, n));
     }
 
     private void showFoldersDialog() { dialog(buildFoldersBox()); }
 
     private LinearLayout buildFoldersBox() {
-        LinearLayout box = dialogBox("المجلدات المستبعدة");
+        LinearLayout box = dialogBox(Loc.s(R.string.excluded_folders));
         TextView hint = tv(12.5f, Ui.text2, false);
         hint.setSingleLine(false);
-        hint.setText("لا تظهر الملفات الصوتية في المجلدات المحددة ولا في المجلدات داخلها.");
+        hint.setText(Loc.s(R.string.excluded_hint));
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
         hp.topMargin = Ui.dp(6);
         box.addView(hint, hp);
@@ -2310,7 +2309,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         sv.addView(lst, new LayoutParams(-1, -2));
         if (fs.isEmpty()) {
             TextView em = tv(15, Ui.text2, false);
-            em.setText("لا توجد مجلدات فيها ملفات صوتية.");
+            em.setText(Loc.s(R.string.no_audio_folders));
             lst.addView(em, new LinearLayout.LayoutParams(-1, Ui.dp(52)));
         }
         for (java.util.Map.Entry<String, Integer> en : fs.entrySet()) {
@@ -2333,7 +2332,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
             tc.addView(nm);
             if (en.getValue() > 0) {
                 TextView cn = tv(12, Ui.text2, false);
-                cn.setText(en.getValue() + " ملف");
+                cn.setText(Loc.plural(R.plurals.n_files, 0, en.getValue()));
                 tc.addView(cn);
             }
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1f);
@@ -2346,7 +2345,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         LinearLayout.LayoutParams sp2 = new LinearLayout.LayoutParams(-1, -2);
         sp2.topMargin = Ui.dp(8);
         box.addView(new MaxHeight(ctx, sv, maxH), sp2);
-        TextView ok = button("حفظ", true);
+        TextView ok = button(Loc.s(R.string.save), true);
         ok.setOnClickListener(v -> {
             Prefs.sp(ctx).edit().putStringSet("excluded", new java.util.HashSet<>(sel)).apply();
             dlg.dismiss();
@@ -2525,17 +2524,17 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         cp.setMarginEnd(Ui.dp(6));
         mini.addView(col, cp);
         miniPrev = new IconView(ctx, Ui.PREV, Ui.text);
-        miniPrev.setContentDescription("السابق");
+        miniPrev.setContentDescription(Loc.s(R.string.previous));
         miniPrev.setOnClickListener(v -> skip(false));
         mini.addView(miniPrev, new LinearLayout.LayoutParams(Ui.dp(40), Ui.dp(44)));
         miniPlay = new IconView(ctx, Ui.PLAY, 0xFFFFFFFF);
         miniPlay.fillColor = Ui.ACCENT;
         miniPlay.pad = 0.27f;
-        miniPlay.setContentDescription("تشغيل أو إيقاف مؤقت");
+        miniPlay.setContentDescription(Loc.s(R.string.play_pause));
         miniPlay.setOnClickListener(v -> toggle());
         mini.addView(miniPlay, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
         miniNext = new IconView(ctx, Ui.NEXT, Ui.text);
-        miniNext.setContentDescription("التالي");
+        miniNext.setContentDescription(Loc.s(R.string.next));
         miniNext.setOnClickListener(v -> skip(true));
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(Ui.dp(40), Ui.dp(44));
         np.setMarginStart(Ui.dp(0));
@@ -2601,14 +2600,14 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         FrameLayout top = new FrameLayout(ctx);
         IconView down = new IconView(ctx, Ui.DOWN, Ui.text);
         down.pad = 0.2f;
-        down.setContentDescription("إغلاق المشغل");
+        down.setContentDescription(Loc.s(R.string.close_player));
         down.setOnClickListener(v -> openPlayer(false));
         FrameLayout.LayoutParams dl = new FrameLayout.LayoutParams(Ui.dp(48), Ui.dp(48));
         dl.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
         top.addView(down, dl);
         IconView queueBtn = new IconView(ctx, Ui.QUEUE, Ui.text);
         queueBtn.pad = 0.22f;
-        queueBtn.setContentDescription("قائمة التشغيل الحالية");
+        queueBtn.setContentDescription(Loc.s(R.string.queue));
         queueBtn.setOnClickListener(v -> { openPlayer(false); setMode(4, null); });
         FrameLayout.LayoutParams qbl = new FrameLayout.LayoutParams(Ui.dp(44), Ui.dp(48));
         qbl.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
@@ -2616,7 +2615,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         top.addView(queueBtn, qbl);
         IconView dotsBtn = new IconView(ctx, Ui.MORE, Ui.text);
         dotsBtn.pad = 0.26f;
-        dotsBtn.setContentDescription("المزيد");
+        dotsBtn.setContentDescription(Loc.s(R.string.more));
         dotsBtn.setOnClickListener(v -> {
             int[] loc = new int[2]; v.getLocationOnScreen(loc);
             lastX = loc[0] + v.getWidth() / 2f; lastY = loc[1] + v.getHeight() * 0.6f;
@@ -2627,7 +2626,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         top.addView(dotsBtn, dbl);
         timerBtn = new IconView(ctx, Ui.TIMER, Ui.text);
         timerBtn.pad = 0.22f;
-        timerBtn.setContentDescription("مؤقت النوم");
+        timerBtn.setContentDescription(Loc.s(R.string.sleep_timer));
         timerBtn.setOnClickListener(v -> showTimerDialog());
         FrameLayout.LayoutParams tbl = new FrameLayout.LayoutParams(Ui.dp(44), Ui.dp(48));
         tbl.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
@@ -2641,7 +2640,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         top.addView(timerTv, ttl);
         TextView hd = tv(14, Ui.text2, true);
         pHead = hd;
-        hd.setText("قيد التشغيل");
+        hd.setText(Loc.s(R.string.now_playing));
         hd.setTextAlignment(TEXT_ALIGNMENT_CENTER);
         FrameLayout.LayoutParams hl = new FrameLayout.LayoutParams(-2, -2);
         hl.gravity = Gravity.CENTER;
@@ -2700,7 +2699,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         tcol.addView(pArtist, ap);
         bHeart = new IconView(ctx, Ui.HEART, sub());
         bHeart.pad = 0.2f;
-        bHeart.setContentDescription("المفضلة");
+        bHeart.setContentDescription(Loc.s(R.string.tab_favorites));
         bHeart.setOnClickListener(v -> {
             Track ct = PlayerService.current();
             if (ct == null) return;
@@ -2736,7 +2735,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
             sk10.setOrientation(LinearLayout.VERTICAL);
             sk10.setGravity(Gravity.CENTER_HORIZONTAL);
             sk10.setClickable(true);
-            sk10.setContentDescription(d < 0 ? "رجوع 10 ثوانٍ" : "تقديم 10 ثوانٍ");
+            sk10.setContentDescription(d < 0 ? Loc.s(R.string.back_10) : Loc.s(R.string.forward_10));
             sk10.setOnClickListener(v -> { PlayerService s = PlayerService.inst; if (s != null) { s.seekBy(d * 10000); updateProgress(); } });
             IconView ic = new IconView(ctx, d < 0 ? Ui.SKIP_BACK : Ui.SKIP_FWD, Ui.text);
             ic.pad = 0.14f;
@@ -2764,26 +2763,26 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         ctl.setOrientation(LinearLayout.HORIZONTAL);
         bShuffle = new IconView(ctx, Ui.SHUFFLE, sub());
         bShuffle.thin = true;
-        bShuffle.setContentDescription("خلط");
+        bShuffle.setContentDescription(Loc.s(R.string.shuffle));
         bShuffle.setOnClickListener(v -> { PlayerService.shuffle = !PlayerService.shuffle; PlayerService.notifyAllListeners(); refresh(); });
         bPrev = new IconView(ctx, Ui.PREV, Ui.text);
         bPrev.thin = true;
-        bPrev.setContentDescription("السابق");
+        bPrev.setContentDescription(Loc.s(R.string.previous));
         bPrev.pad = 0.18f;
         bPrev.setOnClickListener(v -> skip(false));
         bPlay = new IconView(ctx, Ui.PLAY, 0xFFFFFFFF);
         bPlay.fillColor = Ui.ACCENT;
         bPlay.pad = 0.3f;
-        bPlay.setContentDescription("تشغيل أو إيقاف مؤقت");
+        bPlay.setContentDescription(Loc.s(R.string.play_pause));
         bPlay.setOnClickListener(v -> toggle());
         bNext = new IconView(ctx, Ui.NEXT, Ui.text);
         bNext.thin = true;
-        bNext.setContentDescription("التالي");
+        bNext.setContentDescription(Loc.s(R.string.next));
         bNext.pad = 0.18f;
         bNext.setOnClickListener(v -> skip(true));
         bRepeat = new IconView(ctx, Ui.REPEAT, sub());
         bRepeat.thin = true;
-        bRepeat.setContentDescription("تكرار");
+        bRepeat.setContentDescription(Loc.s(R.string.repeat));
         bRepeat.setOnClickListener(v -> { PlayerService.repeat = (PlayerService.repeat + 1) % 3; refresh(); });
         ctl.addView(bShuffle, new LinearLayout.LayoutParams(0, Ui.dp(52), 1f));
         ctl.addView(bPrev, new LinearLayout.LayoutParams(0, Ui.dp(60), 1f));
