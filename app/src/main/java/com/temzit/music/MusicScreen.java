@@ -1978,6 +1978,8 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         for (int i = 0; i < INTRO_PAGES; i++) row.addView(introPageView(icons[i], Loc.s(titles[i]), Loc.s(bodies[i])), new LinearLayout.LayoutParams(cw, -1));
         introSv.addView(row, new FrameLayout.LayoutParams(-2, -1));
         center.addView(introSv, new FrameLayout.LayoutParams(-1, -1));
+        // keep the current page in view whenever the pager is laid out (first show, rotation)
+        introSv.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> scrollIntro(false));
         introSv.setOnTouchListener((v, e) -> {
             if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP) introSnap.postDelayed(this::snapIntro, 120);
             return false;
@@ -2051,6 +2053,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         introPage.setVisibility(VISIBLE);
         introPage.setAlpha(1f);
         updateIntroChrome();
+        scrollIntro(false);
         introSv.post(() -> scrollIntro(false));
     }
 
