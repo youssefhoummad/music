@@ -95,7 +95,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     // player page
     private LinearLayout player;
     private ArtView bigArt;
-    private TextView pTitle, pArtist, tCur, tTot, pHead;
+    private TextView pTitle, pArtist, tCur, tTot;
     private SeekView seek;
     private IconView bPlay, bNext, bPrev, bShuffle, bRepeat;
     private boolean playerOpen = false;
@@ -2848,13 +2848,6 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         ttl.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
         ttl.setMarginEnd(Ui.dp(130));
         top.addView(timerTv, ttl);
-        TextView hd = tv(14, Ui.text2, true);
-        pHead = hd;
-        hd.setText(Loc.s(R.string.now_playing));
-        hd.setTextAlignment(TEXT_ALIGNMENT_CENTER);
-        FrameLayout.LayoutParams hl = new FrameLayout.LayoutParams(-2, -2);
-        hl.gravity = Gravity.CENTER;
-        top.addView(hd, hl);
         player.addView(top, new LinearLayout.LayoutParams(-1, Ui.dp(52)));
 
         FrameLayout artHolder = new FrameLayout(ctx);
@@ -3125,7 +3118,6 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         seek.invalidate();
         long rem = PlayerService.sleepRemaining();
         timerTv.setVisibility(rem > 0 ? VISIBLE : GONE);
-        if (pHead != null) pHead.setVisibility(rem > 0 ? INVISIBLE : VISIBLE);
         if (rem > 0) timerTv.setText(Ui.fmt(rem));
         timerBtn.set(Ui.TIMER, rem > 0 ? Ui.ACCENT : Ui.text);
         tCur.setText(Ui.fmt(pos));
