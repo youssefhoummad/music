@@ -25,6 +25,12 @@ public class MainActivity extends Activity implements MusicScreen.Host {
     private final Handler h = new Handler(Looper.getMainLooper());
     private boolean askedOnce = false;
     private int loadGen = 0;
+    private boolean scanning = false, scanPending = false;
+    private final java.util.concurrent.ExecutorService scanner = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "library-scan");
+        t.setDaemon(true);
+        return t;
+    });
 
     @Override protected void attachBaseContext(Context base) {
         super.attachBaseContext(Loc.wrap(base));
@@ -115,11 +121,23 @@ public class MainActivity extends Activity implements MusicScreen.Host {
             screen.showPermissionNeeded(!askedOnce || shouldShowRequestPermissionRationale(p));
             return;
         }
+        // One scan at a time: a resume while a scan is still running just asks for one more pass afterwards.
+        if (scanning) { scanPending = true; return; }
+        scanning = true;
         final int gen = ++loadGen;
-        new Thread(() -> {
-            ArrayList<Track> t = Library.load(this);
-            h.post(() -> { if (gen == loadGen && !isDestroyed()) screen.setTracks(t); });
-        }).start();
+        scanner.execute(() -> {
+            final ArrayList<Track> t = Library.load(this);
+            h.post(() -> {
+                scanning = false;
+                if (gen == loadGen && !isDestroyed()) screen.setTracks(t);
+                if (scanPending) { scanPending = false; loadLibrary(); }
+            });
+        });
+    }
+
+    @Override protected void onDestroy() {
+        scanner.shutdownNow();
+        super.onDestroy();
     }
 
     private Runnable writeOk;

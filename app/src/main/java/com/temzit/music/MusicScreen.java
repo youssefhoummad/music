@@ -4,7 +4,6 @@ import android.animation.TimeInterpolator;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.Outline;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -19,7 +18,6 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.ViewOutlineProvider;
 import android.view.WindowInsets;
 import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.InputMethodManager;
@@ -49,7 +47,18 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     private List<Track> all = new ArrayList<>();
     private List<Track> shown = new ArrayList<>();
     private final Handler h = new Handler(Looper.getMainLooper());
-    private final ExecutorService pool = Executors.newFixedThreadPool(2);
+    private ExecutorService pool = newPool();
+
+    private static ExecutorService newPool() {
+        return Executors.newFixedThreadPool(2, r -> {
+            Thread t = new Thread(r, "screen-bg");
+            t.setDaemon(true);
+            return t;
+        });
+    }
+
+    /** Runs background work for this screen; dropped quietly once the screen is gone. */
+    private void bg(Runnable r) { try { pool.execute(r); } catch (java.util.concurrent.RejectedExecutionException ignored) {} }
     private final LruCache<Long, Bitmap> thumbs = new LruCache<>(120);
     private final Bitmap NONE = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
 
@@ -165,13 +174,6 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         g.setColor(color);
         g.setCornerRadius(Ui.dp(dp));
         return g;
-    }
-
-    private static void clipRound(View v, float dp) {
-        v.setOutlineProvider(new ViewOutlineProvider() {
-            @Override public void getOutline(View view, Outline o) { o.setRoundRect(0, 0, view.getWidth(), view.getHeight(), Ui.dp(dp)); }
-        });
-        v.setClipToOutline(true);
     }
 
     private void applyInsets() {
@@ -687,7 +689,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         if (c != null) setLyricsText(c);
         else {
             lyricsTv.setText("");
-            pool.execute(() -> {
+            bg(() -> {
                 TagIo.Info i = TagIo.read(ctx, t);
                 final String ly = i.lyrics == null ? "" : i.lyrics.trim();
                 h.post(() -> { lyricsCache.put(t.id, ly); if (lyricsShown && lastTrackId == t.id) setLyricsText(ly); });
@@ -942,7 +944,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     void scrollSettings(int dp) { if (settingsContent != null) { ((FrameLayout.LayoutParams) settingsContent.getLayoutParams()).topMargin = -Ui.dp(dp); settingsContent.requestLayout(); } }
 
     private void showFileInfo(final Track t) {
-        pool.execute(() -> {
+        bg(() -> {
             final FileInfo fi = FileInfo.load(ctx, t);
             h.post(() -> dialog(buildInfoBox(t, fi, playerArt)));
         });
@@ -1039,7 +1041,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     }
 
     private void showEditTags(final Track t) {
-        pool.execute(() -> {
+        bg(() -> {
             final TagIo.Info info = TagIo.read(ctx, t);
             h.post(() -> dialog(buildEditBox(t, info)));
         });
@@ -1087,7 +1089,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
             TextView rem = button(Loc.s(R.string.remove_cover), false);
             pick.setOnClickListener(v -> {
                 if (host == null) return;
-                host.pickImage(uri -> pool.execute(() -> {
+                host.pickImage(uri -> bg(() -> {
                     final byte[] jpg = readCover(uri);
                     h.post(() -> {
                         if (jpg == null) { toast(Loc.s(R.string.image_read_failed)); return; }
@@ -1188,7 +1190,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     private void saveTags(final Track t, final TagIo.Info info, final Id3.Tag tag) {
         final boolean mp3 = info.mp3;
         if (host == null) return;
-        host.requestWrite(t.uri, () -> pool.execute(() -> {
+        host.requestWrite(t.uri, () -> bg(() -> {
             final String err = TagIo.save(ctx, t, info.kind, tag);
             h.post(() -> {
                 if (err != null) { toast(err); return; }
@@ -2629,7 +2631,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
         if (b != null) { v.set(b == NONE ? null : b, t.id); return; }
         v.set(null, t.id);
         v.setTag(t.id);
-        pool.execute(() -> {
+        bg(() -> {
             Bitmap r = ArtLoader.load(ctx, t, 160);
             thumbs.put(t.id, r == null ? NONE : r);
             h.post(() -> { if (v.getTag() != null && (Long) v.getTag() == t.id) v.set(r, t.id); });
@@ -3088,7 +3090,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
             playerArt = thumbs.get(t.id) == NONE ? null : thumbs.get(t.id);
             applyPlayerBg();
             final long id = t.id;
-            pool.execute(() -> {
+            bg(() -> {
                 Bitmap b = ArtLoader.load(ctx, t, 768);
                 h.post(() -> { if (lastTrackId == id) { bigArt.set(b, id); if (b != null) { playerArt = b; applyPlayerBg(); } } });
             });
@@ -3133,6 +3135,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        if (pool.isShutdown()) pool = newPool();
         PlayerService.listeners.add(this);
         h.post(ticker);
         refresh();
@@ -3141,6 +3144,7 @@ final class MusicScreen extends FrameLayout implements PlayerService.Listener {
     @Override protected void onDetachedFromWindow() {
         PlayerService.listeners.remove(this);
         h.removeCallbacksAndMessages(null);
+        pool.shutdownNow(); // background threads of a closed screen must not outlive it
         super.onDetachedFromWindow();
     }
 }

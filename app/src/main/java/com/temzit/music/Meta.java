@@ -65,7 +65,6 @@ final class Meta {
     }
 
     static boolean rich(String kind) { return kind.equals("mp3") || kind.equals("m4a") || kind.equals("flac") || kind.equals("ogg"); }
-    static boolean supported(String kind) { return !kind.isEmpty(); }
 
     static Id3.Tag read(FileChannel ch, String kind) throws IOException {
         switch (kind) {
@@ -102,13 +101,22 @@ final class Meta {
         return o.toByteArray();
     }
 
+    private static final int MAX_PIC = 16 * 1024 * 1024;
+
     private static void readPicture(byte[] d, Id3.Tag t) {
         try {
             int p = 4;
+            if (d.length < p + 4) return;
             int ml = be32(d, p); p += 4;
+            if (ml < 0 || ml > d.length - p) return;
             String mime = new String(d, p, ml, L1); p += ml;
-            int dl = be32(d, p); p += 4 + dl + 16;
+            if (d.length < p + 4) return;
+            int dl = be32(d, p); p += 4;
+            if (dl < 0 || dl > d.length - p - 16) return;
+            p += dl + 16;
+            if (d.length < p + 4) return;
             int il = be32(d, p); p += 4;
+            if (il <= 0 || il > MAX_PIC || il > d.length - p) return; // a broken length must not allocate gigabytes
             byte[] img = new byte[il];
             System.arraycopy(d, p, img, 0, il);
             int type = be32(d, 0);
@@ -180,14 +188,16 @@ final class Meta {
 
     private static List<FBlock> flacBlocks(FileChannel ch, long[] audioStart) throws IOException {
         List<FBlock> l = new ArrayList<>();
-        long p = 4;
+        long p = 4, total = 0;
         while (true) {
+            if (l.size() >= 128 || total > MAX) throw new IOException("blocks"); // corrupt header: stop instead of eating memory
             byte[] h = rd(ch, p, 4);
             boolean last = (h[0] & 0x80) != 0;
             int len = ((h[1] & 255) << 16) | ((h[2] & 255) << 8) | (h[3] & 255);
             FBlock b = new FBlock();
             b.type = h[0] & 0x7F;
             b.data = rd(ch, p + 4, len);
+            total += len;
             l.add(b);
             p += 4 + len;
             if (last) break;

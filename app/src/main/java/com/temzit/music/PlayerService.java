@@ -58,6 +58,13 @@ public class PlayerService extends Service {
 
     private void setVol(float v) { if (mp != null) { try { mp.setVolume(v, v); } catch (Exception ignored) {} } }
 
+    /** Stops a sleep-timer fade that is still running and puts the volume back. */
+    private void cancelFade() {
+        if (!fading) return;
+        fading = false;
+        setVol(1f);
+    }
+
     private void startFade(long total) {
         fading = true;
         final long t0 = android.os.SystemClock.uptimeMillis();
@@ -82,7 +89,7 @@ public class PlayerService extends Service {
 
     void cancelSleep() {
         handler.removeCallbacks(sleepRun);
-        if (fading) { fading = false; setVol(1f); }
+        cancelFade();
         sleepEnd = 0;
         notifyAllListeners();
     }
@@ -159,7 +166,10 @@ public class PlayerService extends Service {
         if (i < 0 || i >= queue.size()) return;
         if (inst == null) { start(c, queue, i); return; }
         if (i == index) { if (!playing) inst.play(); return; }
-        inst.history.add(index);
+        if (index >= 0) {
+            inst.history.add(index);
+            if (inst.history.size() > 100) inst.history.remove(0);
+        }
         index = i;
         inst.loadCurrent(true);
     }
@@ -220,6 +230,7 @@ public class PlayerService extends Service {
 
     @Override public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        if (artPool != null) { artPool.shutdownNow(); artPool = null; }
         try { unregisterReceiver(noisy); } catch (Exception ignored) {}
         release();
         abandonFocus();
@@ -292,18 +303,29 @@ public class PlayerService extends Service {
         notifyAllListeners();
     }
 
+    private java.util.concurrent.ExecutorService artPool;
+
     private void loadArtAsync(Track t) {
-        new Thread(() -> {
-            Bitmap b = ArtLoader.load(this, t, 512);
-            handler.post(() -> {
-                if (current() == t) { art = b; updateMetadata(); updateNotification(); }
+        if (artPool == null)
+            artPool = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread th = new Thread(r, "player-art");
+                th.setDaemon(true);
+                return th;
             });
-        }).start();
+        try {
+            artPool.execute(() -> {
+                Bitmap b = ArtLoader.load(this, t, 512);
+                handler.post(() -> {
+                    if (current() == t) { art = b; updateMetadata(); updateNotification(); }
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {}
     }
 
     void play() {
         if (mp == null || !prepared) { if (mp == null && current() != null) loadCurrent(true); return; }
         if (!requestFocus()) return;
+        cancelFade(); // the user is taking over: a running sleep fade must not keep pulling the volume down
         mp.start();
         applySpeed();
         playing = true;
@@ -316,7 +338,7 @@ public class PlayerService extends Service {
     }
 
     void pause() {
-        if (fading) { fading = false; setVol(1f); }
+        cancelFade();
         if (mp != null && prepared && playing) mp.pause();
         saveProgress();
         playing = false;
@@ -504,8 +526,8 @@ public class PlayerService extends Service {
     }
     private void abandonFocus() { if (focusReq != null) am.abandonAudioFocusRequest(focusReq); }
     private void onFocus(int c) {
-        if (c == AudioManager.AUDIOFOCUS_LOSS) { pause(); }
-        else if (c == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) { if (playing) { resumeOnFocus = true; if (mp != null) mp.pause(); playing = false; updateState(); updateNotification(); notifyAllListeners(); } }
+        if (c == AudioManager.AUDIOFOCUS_LOSS) { abandonFocus(); pause(); }
+        else if (c == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) { if (playing) { resumeOnFocus = true; saveProgress(); if (mp != null) mp.pause(); playing = false; updateState(); updateNotification(); notifyAllListeners(); } }
         else if (c == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) { if (mp != null) mp.setVolume(0.25f, 0.25f); }
         else if (c == AudioManager.AUDIOFOCUS_GAIN) {
             if (mp != null) mp.setVolume(1f, 1f);
@@ -540,7 +562,12 @@ public class PlayerService extends Service {
 
     private void updateNotification() {
         Track t = current();
-        if (t == null) return;
+        if (t == null) { // nothing to play: a foreground service with no notification would be killed by the system
+            stopForeground(true);
+            foreground = false;
+            stopSelf();
+            return;
+        }
         Intent open = new Intent(this, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("open_player", true);
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat)

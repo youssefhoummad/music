@@ -82,8 +82,6 @@ final class Stats {
         return r;
     }
 
-    static synchronized int plays(long id) { Integer c = count.get(id); return c == null ? 0 : c; }
-
     /** Forgets a deleted song. */
     static synchronized void forget(long id) { count.remove(id); last.remove(id); pos.remove(id); save(); }
 
